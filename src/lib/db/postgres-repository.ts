@@ -547,6 +547,10 @@ export async function submitSheet(
         rates,
         summary,
       },
+      notify: {
+        kind: nextStage === "approved" ? "approved" as const : "submitted" as const,
+        nextStep: nextStep,
+      },
     };
   });
 }
@@ -596,13 +600,23 @@ export async function decideSheet(
     const decisionDetail = decision === "approved"
       ? isFinalApproval ? "Finally approved by Sales Director" : "Approved by Line Manager; sent to Sales Director"
       : `Returned by ${actorRole}`;
+    const actorLabel = `${actor} (${actorRole})`;
     await recordAudit({
       organizationId,
-      actor: `${actor} (${actorRole})`,
+      actor: actorLabel,
       action: decision === "returned" ? "sheet.returned" : isFinalApproval ? "sheet.approved" : "sheet.advanced",
       estimateId: id,
       detail: note ? `${decisionDetail}: ${note}` : decisionDetail,
     }, db);
+    if (note) {
+      await recordAudit({
+        organizationId,
+        actor: actorLabel,
+        action: "sheet.comment",
+        estimateId: id,
+        detail: note,
+      }, db);
+    }
 
     return {
       sheet: {
@@ -615,8 +629,35 @@ export async function decideSheet(
         rates,
         summary,
       },
+      notify: {
+        kind: decision === "returned" ? "returned" as const : isFinalApproval ? "approved" as const : "advanced" as const,
+        comment: note || undefined,
+        nextStep: nextWorkflowStep,
+      },
     };
   });
+}
+
+export async function addEstimateComment(
+  id: string,
+  organizationId: string,
+  actor: string,
+  actorRole: string,
+  comment: string,
+) {
+  await ensureDb();
+  const note = text(comment);
+  if (!note) return { error: "Enter a comment." as const, validation: true as const };
+  const estimate = await getEstimate(id, organizationId);
+  if (!estimate) return { error: "Estimate not found." as const };
+  await recordAudit({
+    organizationId,
+    actor: `${actor} (${actorRole})`,
+    action: "sheet.comment",
+    estimateId: id,
+    detail: note,
+  });
+  return { estimate, comment: note };
 }
 
 export async function saveExchangeRates(

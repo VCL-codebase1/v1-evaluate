@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/api";
 import { canSubmitEstimate, isOrgAdmin } from "@/lib/auth/roles";
 import { getEstimate, submitSheet } from "@/lib/db";
+import { notifyEstimateEvent } from "@/lib/notifications/notify";
 import { log } from "@/lib/observability/logger";
 
 type Context = { params: Promise<{ id: string }> };
@@ -28,5 +29,16 @@ export async function POST(_request: Request, context: Context) {
     return NextResponse.json({ error: result.error }, { status });
   }
   log.info("estimate.submitted", { estimateId: id, by: auth.session.email, role: auth.session.role });
+  const refreshed = await getEstimate(id, auth.session.organizationId);
+  if (refreshed && result.notify) {
+    void notifyEstimateEvent({
+      organizationId: auth.session.organizationId,
+      estimate: refreshed,
+      kind: result.notify.kind,
+      actorUserId: auth.session.userId,
+      actorName: auth.session.name,
+      nextStep: result.notify.nextStep,
+    });
+  }
   return NextResponse.json(result.sheet);
 }

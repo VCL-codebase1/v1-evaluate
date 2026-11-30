@@ -31,6 +31,19 @@ export async function ensureDb() {
       await sql()`alter table estimates add column if not exists qref text not null default ''`;
       await sql()`alter table users add column if not exists employee_number text not null default ''`;
       await sql()`alter table estimate_sheets add column if not exists preferred_currency text not null default ''`;
+      await sql()`
+        create table if not exists push_subscriptions (
+          id text primary key,
+          organization_id text not null,
+          user_id text not null references users(id) on delete cascade,
+          endpoint text not null unique,
+          p256dh text not null,
+          auth text not null,
+          created_at timestamptz not null default now(),
+          updated_at timestamptz not null default now()
+        )
+      `;
+      await sql()`create index if not exists push_subscriptions_org_user_idx on push_subscriptions(organization_id, user_id)`;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       const reason = /schema_migrations|relation .* does not exist|migrations are not current/i.test(message)

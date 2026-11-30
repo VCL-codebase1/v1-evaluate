@@ -2409,6 +2409,11 @@ body.nav-open {
   white-space: nowrap;
 }
 
+.workflow-pill.is-done {
+  background: #d1fae5;
+  color: #065f46;
+}
+
 .workflow-pill.is-current {
   background: var(--gradient-sidebar-active);
   color: #fff;
@@ -2588,10 +2593,35 @@ body.nav-open {
   line-height: 1.66;
   letter-spacing: 0;
   vertical-align: middle;
+  margin-bottom: 0.75rem;
 }
 
 .history-list strong {
   font-weight: 700;
+}
+
+.history-comment {
+  margin: 0.35rem 0 0;
+  padding: 0.45rem 0.65rem;
+  border-left: 3px solid #0f766e;
+  border-radius: 0.35rem;
+  background: #ecfdf5;
+  color: #0f766e;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.audit-row-comment td {
+  vertical-align: top;
+}
+
+.audit-action {
+  font-weight: 600;
+}
+
+.audit-estimate-id {
+  color: #9ca3af;
 }
 
 .manager-note {

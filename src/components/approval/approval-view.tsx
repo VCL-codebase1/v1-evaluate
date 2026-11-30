@@ -5,12 +5,14 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { RfqDetailsCard } from "@/components/rfq/rfq-details-card";
 import { DEFAULT_RULES, type PricingRules } from "@/lib/commercial-types";
+import { auditActionLabel, auditComment, auditStamp } from "@/lib/audit-display";
 import {
   estimateNeedsYou,
   estimateStatusLabel,
   estimateStatusTone,
 } from "@/lib/estimate-status";
 import { DEFAULT_RATES, formatGrandTotal, summarizeSheet } from "@/lib/estimation";
+import { playNotificationSound } from "@/lib/notifications/sound";
 import { toast } from "@/lib/toast";
 import type { AuditEvent, EstimateRecord, ExchangeRateTable, ReviewStage, SheetLine } from "@/lib/types";
 
@@ -31,28 +33,11 @@ type SheetPayload = {
   summary: { grandTotalNgn: number };
 };
 
-function historyAction(event: AuditEvent) {
-  if (event.action === "estimate.created") return "created";
-  if (event.action === "sheet.saved") return "Sheet updated";
-  if (event.action === "sheet.submitted") return "Submitted for Line Manager review";
-  if (event.action === "sheet.advanced") return "Line Manager approved; sent to Sales Director";
-  if (event.action === "sheet.approved") return "Final approval; rates and rules frozen; costs saved to history";
-  if (event.action === "sheet.returned") return "Returned to LM for correction";
-  return event.detail || "Updated";
-}
-
-function historyStamp(value: string) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat("en-GB", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hourCycle: "h23",
-  }).format(date);
+function workflowPillClass(index: number, activeStep: number, selected: boolean) {
+  if (!selected || activeStep < 0) return "workflow-pill";
+  if (index < activeStep) return "workflow-pill is-done";
+  if (index === activeStep) return "workflow-pill is-current";
+  return "workflow-pill is-waiting";
 }
 
 function fieldValue(value: string) {
@@ -73,7 +58,7 @@ export function ApprovalPanel() {
   const [decisionError, setDecisionError] = useState("");
   const [failed, setFailed] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
-  const [deciding, setDeciding] = useState<"approved" | "returned" | "submit" | null>(null);
+  const [deciding, setDeciding] = useState<"approved" | "returned" | "submit" | "comment" | null>(null);
 
   useEffect(() => {
     fetch("/api/auth/session")
@@ -201,6 +186,7 @@ export function ApprovalPanel() {
         toast.error(message);
         return;
       }
+      playNotificationSound();
       toast.success(
         decision === "approved"
           ? (canFinalApprove ? "Estimate approved" : "Estimate sent to the next reviewer")
@@ -231,11 +217,43 @@ export function ApprovalPanel() {
         toast.error(message);
         return;
       }
+      playNotificationSound();
       toast.success("Estimate submitted for review", { persist: true });
       router.refresh();
       setLoadAttempt((current) => current + 1);
     } catch {
       toast.error("Unable to submit this estimate. Check your connection and try again.");
+    } finally {
+      setDeciding(null);
+    }
+  }
+
+  async function postComment() {
+    if (!selectedId || deciding || !comment.trim()) {
+      if (!comment.trim()) setDecisionError("Enter a comment before posting.");
+      return;
+    }
+    setDecisionError("");
+    setDeciding("comment");
+    try {
+      const response = await fetch(`/api/estimates/${encodeURIComponent(selectedId)}/comments`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ comment }),
+      });
+      const payload = (await response.json().catch(() => null)) as { error?: string } | null;
+      if (!response.ok) {
+        const message = payload?.error ?? "Unable to post this comment.";
+        setDecisionError(message);
+        toast.error(message);
+        return;
+      }
+      playNotificationSound();
+      toast.success("Comment posted", { persist: true });
+      setComment("");
+      setLoadAttempt((current) => current + 1);
+    } catch {
+      toast.error("Unable to post this comment. Check your connection and try again.");
     } finally {
       setDeciding(null);
     }
@@ -327,12 +345,25 @@ export function ApprovalPanel() {
         <ol className="workflow-pills">
           {STEPS.map((label, index) => (
             <li key={label}>
-              <span className={selectedId && index <= activeStep ? "workflow-pill is-current" : selectedId ? "workflow-pill is-waiting" : "workflow-pill"}>
+              <span className={workflowPillClass(index, activeStep, Boolean(selectedId))}>
                 {label}
               </span>
             </li>
           ))}
         </ol>
+        {selected ? (
+          <p className="manager-note">
+            {stage === "approved"
+              ? "All workflow steps are complete."
+              : stage === "returned"
+                ? "Returned to LM — edit the sheet, then send for review again."
+                : step === "sales_director"
+                  ? "Waiting on Sales Director action. LM and SD can still edit the sheet."
+                  : step === "line_manager"
+                    ? "Waiting on Line Manager action. LM and SD can edit the sheet during review."
+                    : "Estimate created — complete the sheet and send for review."}
+          </p>
+        ) : null}
       </section>
 
       {selected ? <RfqDetailsCard estimate={selected} /> : null}
@@ -456,15 +487,15 @@ export function ApprovalPanel() {
                 <textarea id="decision-comment" className="field-input decision-comment" rows={4} value={comment} onChange={(event) => setComment(event.target.value)} />
                 {decisionError ? <p className="text-error" role="alert">{decisionError}</p> : null}
                 <div className="decision-stack">
+                  {canEditSheet ? (
+                    <Link href={`/estimation?estimate=${encodeURIComponent(selected.id)}`} className="add-item-btn decision-btn">
+                      Edit estimation sheet
+                    </Link>
+                  ) : null}
                   {canSubmit ? (
                     <button type="button" className="add-item-btn decision-btn" disabled={deciding !== null} onClick={() => void submitForReview()}>
                       {deciding === "submit" ? "Sending…" : "Send for review"}
                     </button>
-                  ) : null}
-                  {canSubmit ? (
-                    <Link href={`/estimation?estimate=${encodeURIComponent(selected.id)}`} className="queue-action decision-btn">
-                      Correct estimation sheet
-                    </Link>
                   ) : null}
                   {canFinalApprove ? (
                     <button type="button" className="add-item-btn decision-btn" disabled={deciding !== null} onClick={() => decide("approved")}>
@@ -486,6 +517,9 @@ export function ApprovalPanel() {
                       Reject
                     </button>
                   ) : null}
+                  <button type="button" className="queue-action decision-btn" disabled={deciding !== null || !comment.trim()} onClick={() => void postComment()}>
+                    {deciding === "comment" ? "Posting…" : "Post comment only"}
+                  </button>
                   <button type="button" className="queue-action decision-btn" onClick={() => router.push("/approval")}>Close RFQ</button>
                   {stage === "approved" ? (
                     <Link href="/reports" className="add-item-btn decision-btn">Create & Send Quotation to Client</Link>
@@ -503,17 +537,23 @@ export function ApprovalPanel() {
           <p className="history-empty">No history yet</p>
         ) : (
           <ul className="history-list">
-            {history.map((event) => (
-              <li key={event.id}>
-                <span>{historyStamp(event.at)}</span>
-                <span aria-hidden> · </span>
-                <strong>{event.actor}</strong>
-                <span aria-hidden> · </span>
-                <strong>{event.estimateId}</strong>
-                <span aria-hidden> · </span>
-                <span>{historyAction(event)}</span>
-              </li>
-            ))}
+            {history.map((event) => {
+              const comment = auditComment(event);
+              return (
+                <li key={event.id} className={comment ? "has-comment" : undefined}>
+                  <div>
+                    <span>{auditStamp(event.at)}</span>
+                    <span aria-hidden> · </span>
+                    <strong>{event.actor}</strong>
+                    <span aria-hidden> · </span>
+                    <strong>{event.estimateId}</strong>
+                    <span aria-hidden> · </span>
+                    <span>{auditActionLabel(event)}</span>
+                  </div>
+                  {comment ? <p className="history-comment">{comment}</p> : null}
+                </li>
+              );
+            })}
           </ul>
         )}
       </section>

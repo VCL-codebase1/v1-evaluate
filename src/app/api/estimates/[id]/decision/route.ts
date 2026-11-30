@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/api";
-import { decideSheet } from "@/lib/db";
+import { decideSheet, getEstimate } from "@/lib/db";
 import { canDecideEstimate } from "@/lib/auth/roles";
+import { notifyEstimateEvent } from "@/lib/notifications/notify";
 import { log } from "@/lib/observability/logger";
 
 type Context = { params: Promise<{ id: string }> };
@@ -32,5 +33,17 @@ export async function POST(request: Request, context: Context) {
     return NextResponse.json({ error: result.error }, { status });
   }
   log.info("estimate.decision", { estimateId: id, decision: body.decision, by: auth.session.email, role: auth.session.role });
+  const refreshed = await getEstimate(id, auth.session.organizationId);
+  if (refreshed && result.notify) {
+    void notifyEstimateEvent({
+      organizationId: auth.session.organizationId,
+      estimate: refreshed,
+      kind: result.notify.kind,
+      actorUserId: auth.session.userId,
+      actorName: auth.session.name,
+      comment: result.notify.comment,
+      nextStep: result.notify.nextStep,
+    });
+  }
   return NextResponse.json(result.sheet);
 }
