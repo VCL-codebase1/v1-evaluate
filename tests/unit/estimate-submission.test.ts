@@ -28,5 +28,5 @@ it("accepts the original owner after a rename and records their email", async ()
   (getEstimate as jest.Mock).mockResolvedValue({ ownerUserId: session.userId, originator: "Former name" });
   (submitSheet as jest.Mock).mockResolvedValue({ sheet: {} });
   expect((await POST(request, context)).status).toBe(200);
-  expect(submitSheet).toHaveBeenCalledWith("est", session.organizationId, session.email, "v1");
+  expect(submitSheet).toHaveBeenCalledWith("est", session.organizationId, session.email, "v1", "Representative");
 });
