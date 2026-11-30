@@ -19,6 +19,7 @@ export async function PATCH(request: Request, context: Context) {
     role?: string;
     isActive?: boolean;
     name?: string;
+    employeeNumber?: string;
     resetPassword?: string;
   } | null;
 
@@ -40,6 +41,7 @@ export async function PATCH(request: Request, context: Context) {
   }
   if (typeof body?.isActive === "boolean") patch.isActive = body.isActive;
   if (typeof body?.name === "string") patch.name = body.name;
+  if (typeof body?.employeeNumber === "string") patch.employeeNumber = body.employeeNumber;
   if (typeof body?.resetPassword === "string" && body.resetPassword) {
     if (body.resetPassword.length < 8) {
       return NextResponse.json({ error: "Password must be at least 8 characters." }, { status: 400 });

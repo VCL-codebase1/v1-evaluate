@@ -1518,6 +1518,18 @@ body.nav-open {
   flex-wrap: wrap;
 }
 
+.sheet-preferred-currency {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 11rem;
+  font-size: 0.85rem;
+}
+
+.sheet-preferred-currency .sheet-select {
+  min-width: 10rem;
+}
+
 .sheet-rates-card {
   display: flex;
   flex-direction: column;

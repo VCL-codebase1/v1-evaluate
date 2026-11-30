@@ -171,12 +171,12 @@ export async function getSheetView(id: string, organizationId: string) {
   };
 }
 
-export async function saveSheet(id: string, lines: Partial<SheetLine>[], actor: ApiUser) {
-  return saveWorkspaceSheet(id, actor.organizationId, lines, "v1", actor.name);
+export async function saveSheet(id: string, lines: Partial<SheetLine>[], actor: ApiUser, preferredCurrency?: string | null) {
+  return saveWorkspaceSheet(id, actor.organizationId, lines, "v1", actor.name, actor.role, preferredCurrency);
 }
 
 export async function submitEstimate(id: string, actor: ApiUser) {
-  return submitSheet(id, actor.organizationId, actor.email, "v1");
+  return submitSheet(id, actor.organizationId, actor.email, "v1", actor.role);
 }
 
 export async function decideEstimate(id: string, decision: "approved" | "returned", actor: ApiUser, comment = "") {

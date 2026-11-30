@@ -6,6 +6,8 @@ import { WORKFLOW_STEPS } from "@/lib/constants";
 import { DEFAULT_RATES } from "@/lib/estimation";
 import { ensureDb } from "@/lib/db/schema";
 import { sql } from "@/lib/db/client";
+import { isDeliveryZone } from "@/lib/delivery-zones";
+import { submitReviewStage, submitWorkflowStep } from "@/lib/auth/roles";
 import type {
   AuditEvent,
   DashboardSummary,
@@ -22,6 +24,7 @@ import type {
 
 const SOURCES = new Set<SourceMode>(["Local", "Air", "Sea"]);
 const CURRENCIES = new Set<SheetCurrency>(["NGN", "USD", "EUR", "GBP", "JPY", "OTHER"]);
+const REVIEWER_ROLES = new Set(["Line Manager", "Sales Director", "Admin", "Super Admin"]);
 
 function text(value?: string | null) {
   return (value ?? "").trim();
@@ -72,11 +75,12 @@ function mapEstimate(row: Record<string, unknown>): EstimateRecord {
 }
 
 function emptySheet(estimateId: string, version = "v1"): SheetRecord {
-  return { estimateId, version, reviewStage: "draft", lines: [], submittedAt: null, submittedBy: null };
+  return { estimateId, version, reviewStage: "draft", lines: [], submittedAt: null, submittedBy: null, preferredCurrency: "" };
 }
 
 function mapSheet(row: Record<string, unknown>): SheetRecord {
   const lines = Array.isArray(row.lines) ? (row.lines as SheetLine[]) : [];
+  const preferred = String(row.preferred_currency ?? "");
   return {
     estimateId: String(row.estimate_id),
     version: String(row.version ?? "v1"),
@@ -84,6 +88,7 @@ function mapSheet(row: Record<string, unknown>): SheetRecord {
     lines: lines.map((l) => ({ ...l })),
     submittedAt: toIso(row.submitted_at),
     submittedBy: row.submitted_by ? String(row.submitted_by) : null,
+    preferredCurrency: CURRENCIES.has(preferred as SheetCurrency) ? preferred as SheetCurrency : "",
     pricingSnapshot: row.pricing_snapshot && typeof row.pricing_snapshot === "object" ? row.pricing_snapshot as PricingRules : null,
     rateSnapshot: row.rate_snapshot && typeof row.rate_snapshot === "object" ? row.rate_snapshot as ExchangeRateTable : null,
   };
@@ -300,7 +305,7 @@ function cleanLine(line: Partial<SheetLine>, index: number): SheetLine | null {
     id: text(line.id) || `line-${index + 1}`,
     item,
     source,
-    currency: source === "Local" ? "NGN" : currency,
+    currency,
     qty,
     base,
     freight,
@@ -315,6 +320,7 @@ function cleanLine(line: Partial<SheetLine>, index: number): SheetLine | null {
     sourcing: source === "Local" ? "Local" : "Foreign",
     delivery: text(line.delivery),
     deliveryOutside: text(line.deliveryOutside),
+    deliveryZone: isDeliveryZone(line.deliveryZone) ? line.deliveryZone : "within_city",
     exchangeRateOverride: text(line.exchangeRateOverride),
     otherCurrencyCode: text(line.otherCurrencyCode),
     warehouse: text(line.warehouse),
@@ -380,13 +386,19 @@ export async function saveSheet(
   lines: Partial<SheetLine>[],
   version = "v1",
   actor = "Representative",
+  actorRole = "Representative",
+  preferredCurrency?: string | null,
 ) {
   await ensureDb();
   const rules = await getPricingRules(organizationId);
   return sql().begin(async (db) => {
     if (!(await lockEstimate(db, id, organizationId))) return { error: "Estimate not found." as const };
     const current = await readSheet(db, id, version);
-    if (current.reviewStage === "in_review" || current.reviewStage === "approved") {
+    const reviewerEdit = current.reviewStage === "in_review" && REVIEWER_ROLES.has(actorRole);
+    if (current.reviewStage === "approved") {
+      return { error: "This estimate is locked after final approval." as const };
+    }
+    if (current.reviewStage === "in_review" && !reviewerEdit) {
       return { error: "This estimate is locked while it is in review." as const };
     }
 
@@ -399,18 +411,25 @@ export async function saveSheet(
     const missingRates = requireConfiguredRates(nextLines, rates);
     if (missingRates) return { error: missingRates, validation: true as const };
     const previousIds = new Set(current.lines.map((line) => line.id));
-    const nextStage: ReviewStage = current.reviewStage === "returned" ? "draft" : current.reviewStage;
+    // Keep returned / in_review stages so status stays consistent across roles.
+    const nextStage: ReviewStage = current.reviewStage;
     const sheetVersion = current.version || version;
+    const nextPreferred = preferredCurrency === undefined
+      ? (current.preferredCurrency || "")
+      : CURRENCIES.has(preferredCurrency as SheetCurrency)
+        ? preferredCurrency
+        : "";
 
     await db`
-      insert into estimate_sheets(estimate_id, version, review_stage, lines, submitted_at, submitted_by, pricing_snapshot, rate_snapshot, updated_at)
-      values (${id}, ${sheetVersion}, ${nextStage}, ${db.json(nextLines)}::jsonb, ${current.submittedAt}, ${current.submittedBy}, ${db.json(rules)}::jsonb, ${db.json(rates)}::jsonb, now())
+      insert into estimate_sheets(estimate_id, version, review_stage, lines, submitted_at, submitted_by, preferred_currency, pricing_snapshot, rate_snapshot, updated_at)
+      values (${id}, ${sheetVersion}, ${nextStage}, ${db.json(nextLines)}::jsonb, ${current.submittedAt}, ${current.submittedBy}, ${nextPreferred}, ${db.json(rules)}::jsonb, ${db.json(rates)}::jsonb, now())
       on conflict (estimate_id) do update set
         version = excluded.version,
         review_stage = excluded.review_stage,
         lines = excluded.lines,
         submitted_at = excluded.submitted_at,
         submitted_by = excluded.submitted_by,
+        preferred_currency = excluded.preferred_currency,
         pricing_snapshot = excluded.pricing_snapshot,
         rate_snapshot = excluded.rate_snapshot,
         updated_at = now()
@@ -419,7 +438,7 @@ export async function saveSheet(
     const summary = quoteSummary(nextLines, rates, rules);
     await db`
       update estimates set total_ngn = ${summary.grandTotalNgn}, review_stage = ${nextStage},
-          status = 'pending', updated_at = now()
+          status = ${nextStage === "returned" ? "rejected" : "pending"}, updated_at = now()
       where id = ${id} and organization_id = ${organizationId}
     `;
 
@@ -444,6 +463,7 @@ export async function saveSheet(
         lines: nextLines,
         submittedAt: current.submittedAt,
         submittedBy: current.submittedBy,
+        preferredCurrency: nextPreferred,
         rates,
         summary,
       },
@@ -451,7 +471,13 @@ export async function saveSheet(
   });
 }
 
-export async function submitSheet(id: string, organizationId: string, actor: string, version = "v1") {
+export async function submitSheet(
+  id: string,
+  organizationId: string,
+  actor: string,
+  version = "v1",
+  actorRole = "Representative",
+) {
   await ensureDb();
   const rules = await getPricingRules(organizationId);
   return sql().begin(async (db) => {
@@ -473,40 +499,51 @@ export async function submitSheet(id: string, organizationId: string, actor: str
 
     const submittedAt = new Date().toISOString();
     const sheetVersion = current.version || version;
+    const nextStage = submitReviewStage(actorRole);
+    const nextStep = submitWorkflowStep(actorRole);
+    const nextStatus = nextStage === "approved" ? "approved" : "pending";
+    const auditDetail = nextStage === "approved"
+      ? `${sheetVersion} finalized by Sales Director`
+      : nextStep === "sales_director"
+        ? `${sheetVersion} sent for Sales Director review`
+        : `${sheetVersion} sent for line manager review`;
+
     await db`
-      insert into estimate_sheets(estimate_id, version, review_stage, lines, submitted_at, submitted_by, pricing_snapshot, rate_snapshot, updated_at)
-      values (${id}, ${sheetVersion}, ${"in_review"}, ${db.json(current.lines)}::jsonb, ${submittedAt}, ${actor}, ${db.json(effectiveRules)}::jsonb, ${db.json(rates)}::jsonb, now())
+      insert into estimate_sheets(estimate_id, version, review_stage, lines, submitted_at, submitted_by, preferred_currency, pricing_snapshot, rate_snapshot, updated_at)
+      values (${id}, ${sheetVersion}, ${nextStage}, ${db.json(current.lines)}::jsonb, ${submittedAt}, ${actor}, ${current.preferredCurrency || ""}, ${db.json(effectiveRules)}::jsonb, ${db.json(rates)}::jsonb, now())
       on conflict (estimate_id) do update set
         version = excluded.version,
         review_stage = excluded.review_stage,
         submitted_at = excluded.submitted_at,
         submitted_by = excluded.submitted_by,
+        preferred_currency = excluded.preferred_currency,
         pricing_snapshot = excluded.pricing_snapshot,
         rate_snapshot = excluded.rate_snapshot,
         updated_at = now()
     `;
     const summary = quoteSummary(current.lines, rates, effectiveRules);
     await db`
-      update estimates set review_stage = 'in_review', workflow_step = 'line_manager', status = 'pending',
+      update estimates set review_stage = ${nextStage}, workflow_step = ${nextStep}, status = ${nextStatus},
           total_ngn = ${summary.grandTotalNgn}, submitted_at = ${submittedAt}, submitted_by = ${actor}, updated_at = now()
       where id = ${id} and organization_id = ${organizationId}
     `;
     await recordAudit({
       organizationId,
       actor,
-      action: "sheet.submitted",
+      action: nextStage === "approved" ? "sheet.approved" : "sheet.submitted",
       estimateId: id,
-      detail: `${sheetVersion} sent for line manager review`,
+      detail: auditDetail,
     }, db);
 
     return {
       sheet: {
         estimateId: id,
         version: sheetVersion,
-        reviewStage: "in_review" as ReviewStage,
+        reviewStage: nextStage as ReviewStage,
         lines: current.lines,
         submittedAt,
         submittedBy: actor,
+        preferredCurrency: current.preferredCurrency || "",
         rates,
         summary,
       },
@@ -540,7 +577,8 @@ export async function decideSheet(
     }
     const isFinalApproval = decision === "approved" && workflowStep === "sales_director";
     const nextStage: ReviewStage = decision === "returned" ? "returned" : isFinalApproval ? "approved" : "in_review";
-    const nextWorkflowStep = decision === "returned" ? "created" : isFinalApproval ? "final" : "sales_director";
+    // Returned estimates go back to LM (not the sales rep) for correction.
+    const nextWorkflowStep = decision === "returned" ? "line_manager" : isFinalApproval ? "final" : "sales_director";
     const { rates: organizationRates } = await getExchangeRateSettings(organizationId, db);
     const rates = current.rateSnapshot ?? organizationRates;
     const summary = quoteSummary(current.lines, rates, effectiveRules);

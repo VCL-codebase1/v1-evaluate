@@ -5,6 +5,11 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { RfqDetailsCard } from "@/components/rfq/rfq-details-card";
 import { DEFAULT_RULES, type PricingRules } from "@/lib/commercial-types";
+import {
+  estimateNeedsYou,
+  estimateStatusLabel,
+  estimateStatusTone,
+} from "@/lib/estimate-status";
 import { DEFAULT_RATES, formatGrandTotal, summarizeSheet } from "@/lib/estimation";
 import { toast } from "@/lib/toast";
 import type { AuditEvent, EstimateRecord, ExchangeRateTable, ReviewStage, SheetLine } from "@/lib/types";
@@ -26,37 +31,13 @@ type SheetPayload = {
   summary: { grandTotalNgn: number };
 };
 
-function statusLabel(stage: ReviewStage, step?: string, role?: string) {
-  if (stage === "approved") return "Finally Approved";
-  if (stage === "returned") return "Returned to Rep";
-  if (stage === "in_review" && step === "sales_director") {
-    return role === "Sales Director" ? "Under your Final Review" : "Under Sales Director Review";
-  }
-  if (stage === "in_review") return "Under Line Manager Review";
-  return "Draft";
-}
-
-function statusTone(stage: ReviewStage) {
-  if (stage === "approved") return "approved";
-  if (stage === "returned") return "returned";
-  if (stage === "in_review") return "review";
-  return "draft";
-}
-
-function needsYou(estimate: EstimateRecord, role: string) {
-  if (estimate.reviewStage !== "in_review") return false;
-  if (role === "Line Manager") return estimate.workflowStep === "line_manager" || estimate.workflowStep === "created";
-  if (role === "Sales Director") return estimate.workflowStep === "sales_director";
-  return role === "Admin" || role === "Super Admin";
-}
-
 function historyAction(event: AuditEvent) {
   if (event.action === "estimate.created") return "created";
   if (event.action === "sheet.saved") return "Sheet updated";
   if (event.action === "sheet.submitted") return "Submitted for Line Manager review";
   if (event.action === "sheet.advanced") return "Line Manager approved; sent to Sales Director";
   if (event.action === "sheet.approved") return "Final approval; rates and rules frozen; costs saved to history";
-  if (event.action === "sheet.returned") return "Returned for correction";
+  if (event.action === "sheet.returned") return "Returned to LM for correction";
   return event.detail || "Updated";
 }
 
@@ -168,17 +149,18 @@ export function ApprovalPanel() {
   );
   const lines = priced.lines.filter((line) => line.item.trim());
   const history = selectedId ? events.filter((event) => event.estimateId === selectedId) : [];
-  const locked = stage === "in_review" || stage === "approved";
   const step = selected?.workflowStep ?? "created";
   const activeStep = !selectedId
     ? -1
     : stage === "approved" || step === "final"
       ? 3
-      : step === "sales_director"
-        ? 2
-        : step === "line_manager"
-          ? 1
-          : 0;
+      : stage === "returned"
+        ? 1
+        : step === "sales_director"
+          ? 2
+          : step === "line_manager"
+            ? 1
+            : 0;
   const canDecide = stage === "in_review" && (
     (role === "Line Manager" && (step === "created" || step === "line_manager"))
     || (role === "Sales Director" && step === "sales_director")
@@ -188,7 +170,18 @@ export function ApprovalPanel() {
   const atDirectorStep = step === "sales_director";
   const canSendToDirector = canDecide && !atDirectorStep && role !== "Sales Director";
   const canFinalApprove = canDecide && atDirectorStep && role !== "Line Manager";
-  const canSubmit = (role === "Representative" || role === "Admin" || role === "Super Admin") && (stage === "draft" || stage === "returned");
+  const canSubmit = (
+    role === "Representative"
+    || role === "Line Manager"
+    || role === "Sales Director"
+    || role === "Admin"
+    || role === "Super Admin"
+  ) && (stage === "draft" || stage === "returned");
+  const canEditSheet = Boolean(selectedId) && (
+    stage === "draft"
+    || stage === "returned"
+    || (stage === "in_review" && (role === "Line Manager" || role === "Sales Director" || role === "Admin" || role === "Super Admin"))
+  );
   const showRepProgress = Boolean(selected && stage === "in_review" && role === "Representative");
 
   async function decide(decision: "approved" | "returned") {
@@ -211,7 +204,7 @@ export function ApprovalPanel() {
       toast.success(
         decision === "approved"
           ? (canFinalApprove ? "Estimate approved" : "Estimate sent to the next reviewer")
-          : "Returned to the sales rep for correction",
+          : "Returned to LM for correction",
         { persist: true },
       );
       setComment("");
@@ -253,8 +246,8 @@ export function ApprovalPanel() {
       <h1 className="text-page-title">
         {selected ? `Approval · ${selected.id}` : "Approvals"}
         {selected ? (
-          <span className={`queue-status is-${statusTone(selected.reviewStage)}`}>
-            {statusLabel(selected.reviewStage, selected.workflowStep, role)}
+          <span className={`queue-status is-${estimateStatusTone(selected.reviewStage)}`}>
+            {estimateStatusLabel(selected.reviewStage, selected.workflowStep, role)}
           </span>
         ) : null}
       </h1>
@@ -303,10 +296,10 @@ export function ApprovalPanel() {
                     </td>
                     <td>{estimate.title || "—"}</td>
                     <td>
-                      <span className={`queue-status is-${statusTone(estimate.reviewStage)}`}>
-                        {statusLabel(estimate.reviewStage, estimate.workflowStep, role)}
+                      <span className={`queue-status is-${estimateStatusTone(estimate.reviewStage)}`}>
+                        {estimateStatusLabel(estimate.reviewStage, estimate.workflowStep, role)}
                       </span>
-                      {needsYou(estimate, role) ? <span className="needs-you">Needs you</span> : null}
+                      {estimateNeedsYou(estimate, role) ? <span className="needs-you">Needs you</span> : null}
                     </td>
                     <td>{estimate.totalNgn == null ? "—" : formatGrandTotal(estimate.totalNgn)}</td>
                     <td>
@@ -346,7 +339,7 @@ export function ApprovalPanel() {
 
       {selected && stage === "returned" ? (
         <p className="text-error" role="status">
-          This estimate was returned. Correct the sheet, then send it for review again.
+          This estimate was returned to LM. Correct the sheet, then send it for review again.
         </p>
       ) : null}
 
@@ -355,15 +348,15 @@ export function ApprovalPanel() {
           <div className="breakdown-head">
             <div>
               <h2>Cost breakdown · how it was calculated</h2>
-              <p>Can only be edited after review or can be directly edited by the reviewer</p>
+              <p>Line managers and sales directors can edit the full sheet the same way as sales reps.</p>
             </div>
-            {selectedId && !locked ? (
+            {selectedId && canEditSheet ? (
               <Link href={`/estimation?estimate=${encodeURIComponent(selectedId)}`} className="add-item-btn">
-                <span aria-hidden>•</span> Add item
+                <span aria-hidden>•</span> Edit sheet
               </Link>
             ) : (
               <button type="button" className="add-item-btn" disabled>
-                <span aria-hidden>•</span> Add item
+                <span aria-hidden>•</span> Edit sheet
               </button>
             )}
           </div>
@@ -389,8 +382,8 @@ export function ApprovalPanel() {
                         </select>
                       </td>
                       <td>
-                        <select className="sheet-select" value={line.source === "Local" ? "NGN" : line.currency} disabled aria-label={`Currency ${index + 1}`}>
-                          <option>{line.source === "Local" ? "NGN" : line.currency}</option>
+                        <select className="sheet-select" value={line.currency} disabled aria-label={`Currency ${index + 1}`}>
+                          <option>{line.currency}</option>
                         </select>
                       </td>
                       <td><input className="sheet-input sheet-input-num" value={fieldValue(line.qty || "0")} readOnly aria-label={`Qty ${index + 1}`} /></td>

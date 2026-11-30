@@ -9,6 +9,7 @@ export type DbUser = {
   authUserId: string | null;
   email: string;
   name: string;
+  employeeNumber: string;
   role: Role;
   isActive: boolean;
   mustChangePassword: boolean;
@@ -20,7 +21,7 @@ export type DbUser = {
 
 export type PublicUser = Pick<
   DbUser,
-  "id" | "organizationId" | "authUserId" | "email" | "name" | "role" | "isActive" | "mustChangePassword"
+  "id" | "organizationId" | "authUserId" | "email" | "name" | "employeeNumber" | "role" | "isActive" | "mustChangePassword"
 > & {
   createdAt: string;
   lastLoginAt: string | null;
@@ -28,7 +29,7 @@ export type PublicUser = Pick<
 
 export type SessionProfile = Pick<
   DbUser,
-  "id" | "organizationId" | "authUserId" | "email" | "name" | "role" | "isActive" | "mustChangePassword" | "failedLoginCount" | "lockedUntil"
+  "id" | "organizationId" | "authUserId" | "email" | "name" | "employeeNumber" | "role" | "isActive" | "mustChangePassword" | "failedLoginCount" | "lockedUntil"
 > & {
   organizationName: string;
   estimateId: string;
@@ -48,6 +49,7 @@ function mapUser(row: Record<string, unknown>): DbUser {
     authUserId: row.auth_user_id ? String(row.auth_user_id) : null,
     email: String(row.email),
     name: String(row.name),
+    employeeNumber: String(row.employee_number ?? ""),
     role: (isRole(role) ? role : "Representative") as Role,
     isActive: Boolean(row.is_active),
     mustChangePassword: Boolean(row.must_change_password),
@@ -66,6 +68,7 @@ function mapSessionProfile(row: Record<string, unknown>): SessionProfile {
     authUserId: row.auth_user_id ? String(row.auth_user_id) : null,
     email: String(row.email),
     name: String(row.name),
+    employeeNumber: String(row.employee_number ?? ""),
     role: (isRole(role) ? role : "Representative") as Role,
     isActive: Boolean(row.is_active),
     mustChangePassword: Boolean(row.must_change_password),
@@ -83,6 +86,7 @@ export function toPublicUser(user: DbUser): PublicUser {
     authUserId: user.authUserId,
     email: user.email,
     name: user.name,
+    employeeNumber: user.employeeNumber,
     role: user.role,
     isActive: user.isActive,
     mustChangePassword: user.mustChangePassword,
@@ -165,7 +169,7 @@ export async function getSessionProfileByAuthId(authUserId: string): Promise<Ses
     `;
     const linked = await sql()`
       select
-        u.id, u.organization_id, u.auth_user_id, u.email, u.name, u.role, u.is_active, u.must_change_password, u.failed_login_count, u.locked_until,
+        u.id, u.organization_id, u.auth_user_id, u.email, u.name, u.employee_number, u.role, u.is_active, u.must_change_password, u.failed_login_count, u.locked_until,
         o.name as organization_name,
         (select e.id from estimates e where e.organization_id = u.organization_id order by e.created_at desc limit 1) as estimate_id
       from users u
@@ -183,13 +187,13 @@ export async function listUsers(organizationId?: string): Promise<PublicUser[]> 
   await ensureDb();
   const rows = organizationId
     ? await sql()`
-        select id, organization_id, auth_user_id, email, name, role, is_active, must_change_password, created_at, last_login_at
+        select id, organization_id, auth_user_id, email, name, employee_number, role, is_active, must_change_password, created_at, last_login_at
         from users
         where organization_id = ${organizationId}
         order by created_at asc
       `
     : await sql()`
-        select id, organization_id, auth_user_id, email, name, role, is_active, must_change_password, created_at, last_login_at
+        select id, organization_id, auth_user_id, email, name, employee_number, role, is_active, must_change_password, created_at, last_login_at
         from users
         order by created_at asc
       `;
@@ -199,6 +203,7 @@ export async function listUsers(organizationId?: string): Promise<PublicUser[]> 
     authUserId: row.auth_user_id ? String(row.auth_user_id) : null,
     email: String(row.email),
     name: String(row.name),
+    employeeNumber: String(row.employee_number ?? ""),
     role: String(row.role) as Role,
     isActive: Boolean(row.is_active),
     mustChangePassword: Boolean(row.must_change_password),
@@ -212,6 +217,7 @@ export async function createUser(input: {
   name: string;
   role: Role;
   organizationId: string;
+  employeeNumber?: string;
   mustChangePassword?: boolean;
   authUserId?: string | null;
   isActive?: boolean;
@@ -219,6 +225,7 @@ export async function createUser(input: {
   await ensureDb();
   const email = input.email.toLowerCase().trim();
   const name = input.name.trim();
+  const employeeNumber = (input.employeeNumber ?? "").trim();
   const organizationId = input.organizationId.trim();
   if (!organizationId) throw new Error("Organization is required.");
   if (!email || !name) throw new Error("Name and email are required.");
@@ -230,7 +237,7 @@ export async function createUser(input: {
   const id = `usr-${randomUUID().replace(/-/g, "").slice(0, 24)}`;
   const rows = await sql()`
     insert into users(
-      id, organization_id, auth_user_id, email, name, role, is_active, must_change_password
+      id, organization_id, auth_user_id, email, name, employee_number, role, is_active, must_change_password
     )
     values (
       ${id},
@@ -238,11 +245,12 @@ export async function createUser(input: {
       ${input.authUserId ? input.authUserId : null}::uuid,
       ${email},
       ${name},
+      ${employeeNumber},
       ${input.role},
       ${input.isActive ?? true},
       ${Boolean(input.mustChangePassword)}
     )
-    returning id, organization_id, auth_user_id, email, name, role, is_active, must_change_password, created_at, last_login_at
+    returning id, organization_id, auth_user_id, email, name, employee_number, role, is_active, must_change_password, created_at, last_login_at
   `;
   const row = rows[0];
   return {
@@ -251,6 +259,7 @@ export async function createUser(input: {
     authUserId: row.auth_user_id ? String(row.auth_user_id) : null,
     email: String(row.email),
     name: String(row.name),
+    employeeNumber: String(row.employee_number ?? ""),
     role: String(row.role) as Role,
     isActive: Boolean(row.is_active),
     mustChangePassword: Boolean(row.must_change_password),
@@ -265,6 +274,7 @@ export async function updateUserAdmin(
     role?: Role;
     isActive?: boolean;
     name?: string;
+    employeeNumber?: string;
     authUserId?: string | null;
     mustChangePassword?: boolean;
   },
@@ -278,6 +288,7 @@ export async function updateUserAdmin(
   const role = patch.role ?? current.role;
   const isActive = typeof patch.isActive === "boolean" ? patch.isActive : current.isActive;
   const name = typeof patch.name === "string" && patch.name.trim() ? patch.name.trim() : current.name;
+  const employeeNumber = typeof patch.employeeNumber === "string" ? patch.employeeNumber.trim() : current.employeeNumber;
   const authUserId = patch.authUserId !== undefined ? patch.authUserId : current.authUserId;
   const mustChangePassword =
     typeof patch.mustChangePassword === "boolean" ? patch.mustChangePassword : current.mustChangePassword;
@@ -288,26 +299,28 @@ export async function updateUserAdmin(
           role = ${role},
           is_active = ${isActive},
           name = ${name},
+          employee_number = ${employeeNumber},
           auth_user_id = ${authUserId}::uuid,
           must_change_password = ${mustChangePassword},
           failed_login_count = case when ${isActive} = true then 0 else failed_login_count end,
           locked_until = case when ${isActive} = true then null else locked_until end,
           updated_at = now()
         where id = ${id} and organization_id = ${organizationId}
-        returning id, organization_id, auth_user_id, email, name, role, is_active, must_change_password, created_at, last_login_at
+        returning id, organization_id, auth_user_id, email, name, employee_number, role, is_active, must_change_password, created_at, last_login_at
       `
     : await sql()`
         update users set
           role = ${role},
           is_active = ${isActive},
           name = ${name},
+          employee_number = ${employeeNumber},
           auth_user_id = ${authUserId}::uuid,
           must_change_password = ${mustChangePassword},
           failed_login_count = case when ${isActive} = true then 0 else failed_login_count end,
           locked_until = case when ${isActive} = true then null else locked_until end,
           updated_at = now()
         where id = ${id}
-        returning id, organization_id, auth_user_id, email, name, role, is_active, must_change_password, created_at, last_login_at
+        returning id, organization_id, auth_user_id, email, name, employee_number, role, is_active, must_change_password, created_at, last_login_at
       `;
   const row = rows[0] as Record<string, unknown> | undefined;
   if (!row) return null;
@@ -318,6 +331,7 @@ export async function updateUserAdmin(
     authUserId: row.auth_user_id ? String(row.auth_user_id) : null,
     email: String(row.email),
     name: String(row.name),
+    employeeNumber: String(row.employee_number ?? ""),
     role: String(row.role) as Role,
     isActive: Boolean(row.is_active),
     mustChangePassword: Boolean(row.must_change_password),

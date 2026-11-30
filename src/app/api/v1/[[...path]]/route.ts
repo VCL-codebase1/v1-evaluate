@@ -287,12 +287,13 @@ async function handle(request: Request, context: Context) {
   if (sheetMatch && method === "PUT") {
     const estimate = await getEstimate(sheetMatch[1], user.organizationId);
     if (!estimate) return json({ error: "Estimate not found." }, 404);
-    if (!isOrgAdmin(user.role) && user.role !== "Line Manager" && estimate.ownerUserId !== user.id) {
+    if (!isOrgAdmin(user.role) && user.role !== "Line Manager" && user.role !== "Sales Director" && estimate.ownerUserId !== user.id) {
       return json({ error: "You do not have access to edit this estimate." }, 403);
     }
     const body = await readJson(request);
     if (!Array.isArray(body?.lines)) return json({ error: "Send the sheet lines." }, 400);
-    const result = await saveSheet(sheetMatch[1], body.lines as Partial<SheetLine>[], user);
+    const preferredCurrency = typeof body?.preferredCurrency === "string" ? body.preferredCurrency : undefined;
+    const result = await saveSheet(sheetMatch[1], body.lines as Partial<SheetLine>[], user, preferredCurrency);
     if ("error" in result) return json({ error: result.error }, result.error === "Estimate not found." ? 404 : 409);
     return json(result.sheet);
   }
@@ -302,7 +303,7 @@ async function handle(request: Request, context: Context) {
     if (!canSubmitEstimate(user.role)) return json({ error: "You do not have access to submit estimates." }, 403);
     const estimate = await getEstimate(submitMatch[1], user.organizationId);
     if (!estimate) return json({ error: "Estimate not found." }, 404);
-    if (!isOrgAdmin(user.role) && estimate.ownerUserId !== user.id) {
+    if (!isOrgAdmin(user.role) && user.role !== "Line Manager" && user.role !== "Sales Director" && estimate.ownerUserId !== user.id) {
       return json({ error: "You do not have access to submit this estimate." }, 403);
     }
     const result = await submitEstimate(submitMatch[1], user);

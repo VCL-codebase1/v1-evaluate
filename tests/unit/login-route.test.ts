@@ -35,7 +35,7 @@ it("signs in with the workspace profile and completes bookkeeping", async () => 
   signInWithPassword.mockResolvedValue({ data: { user: { id: "auth-id" } }, error: null });
   jest.mocked(getSessionProfileByAuthId).mockResolvedValue({
     id: "user-id", authUserId: "auth-id", email: "rep@example.test", name: "Rep",
-    role: "Representative", organizationId: "org-id", organizationName: "Test Org",
+    employeeNumber: "E001", role: "Representative", organizationId: "org-id", organizationName: "Test Org",
     estimateId: "est-id", isActive: true, mustChangePassword: false,
     failedLoginCount: 0, lockedUntil: null,
   });
@@ -51,7 +51,7 @@ it("uses session cookies when remember me is off", async () => {
   signInWithPassword.mockResolvedValue({ data: { user: { id: "auth-id" } }, error: null });
   jest.mocked(getSessionProfileByAuthId).mockResolvedValue({
     id: "user-id", authUserId: "auth-id", email: "rep@example.test", name: "Rep",
-    role: "Representative", organizationId: "org-id", organizationName: "Test Org",
+    employeeNumber: "", role: "Representative", organizationId: "org-id", organizationName: "Test Org",
     estimateId: "", isActive: true, mustChangePassword: false,
     failedLoginCount: 0, lockedUntil: null,
   });
@@ -66,7 +66,7 @@ it("signs in an existing user even if the old password-change flag remains set",
   signInWithPassword.mockResolvedValue({ data: { user: { id: "auth-id" } }, error: null });
   jest.mocked(getSessionProfileByAuthId).mockResolvedValue({
     id: "user-id", authUserId: "auth-id", email: "rep@example.test", name: "Rep",
-    role: "Representative", organizationId: "org-id", organizationName: "Test Org",
+    employeeNumber: "", role: "Representative", organizationId: "org-id", organizationName: "Test Org",
     estimateId: "", isActive: true, mustChangePassword: true,
     failedLoginCount: 0, lockedUntil: null,
   });

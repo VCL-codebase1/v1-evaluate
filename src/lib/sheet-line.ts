@@ -25,6 +25,7 @@ export function blankSheetLine(id: string, source: SourceMode = "Local"): SheetL
     sourcing: source === "Local" ? "Local" : "Foreign",
     delivery: "",
     deliveryOutside: "",
+    deliveryZone: "within_city",
     exchangeRateOverride: "",
     otherCurrencyCode: "",
     warehouse: "",
@@ -44,7 +45,8 @@ export function applySource(line: SheetLine, source: SourceMode): SheetLine {
     ...line,
     source,
     sourcing: local ? "Local" : "Foreign",
-    currency: local ? "NGN" : line.currency === "NGN" ? currencyFor(source) : line.currency,
+    // Keep the selected currency across Local / Air / Freight; only seed a default when empty.
+    currency: line.currency || currencyFor(source),
     localType: local ? "Purchase" : line.localType,
     freightType: source === "Air" ? "Airport" : line.freightType,
   };

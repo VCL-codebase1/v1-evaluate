@@ -94,7 +94,17 @@ function DateInput({
   );
 }
 
-export function NewRfqForm({ originator }: { originator: string }) {
+export function NewRfqForm({
+  originator,
+  employeeName = "",
+  employeeNumber = "",
+  staffRole = "",
+}: {
+  originator: string;
+  employeeName?: string;
+  employeeNumber?: string;
+  staffRole?: string;
+}) {
   const router = useRouter();
   const fileRef = useRef<HTMLInputElement>(null);
   const [form, setForm] = useState<FormState>({ ...EMPTY, originator });
@@ -261,6 +271,18 @@ export function NewRfqForm({ originator }: { originator: string }) {
               placeholder="[Logged-in user]"
               onChange={(value) => setField("originator", value)}
             />
+            <label className="rfq-field">
+              <span className="rfq-label">Employee name</span>
+              <input className="rfq-input" value={employeeName || form.originator} readOnly />
+            </label>
+            <label className="rfq-field">
+              <span className="rfq-label">Employee number</span>
+              <input className="rfq-input" value={employeeNumber || "—"} readOnly />
+            </label>
+            <label className="rfq-field">
+              <span className="rfq-label">Staff role</span>
+              <input className="rfq-input" value={staffRole || "—"} readOnly />
+            </label>
           </div>
         </section>
 

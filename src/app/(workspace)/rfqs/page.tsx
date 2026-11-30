@@ -2,18 +2,28 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { QuotationTable } from "@/components/dashboard/quotation-table";
 import { CreateRfqButton } from "@/components/rfq/create-rfq-button";
+import { canSubmitEstimate } from "@/lib/auth/roles";
+import { filterEstimatesForRole } from "@/lib/estimate-status";
 import { listEstimates } from "@/lib/estimates";
 import { getSession } from "@/lib/session";
 import type { EstimateRecord } from "@/lib/types";
 
 export const metadata: Metadata = { title: "RFQs and tenders" };
 
-function RfqsView({ estimates, role }: { estimates: EstimateRecord[]; role?: string }) {
+function RfqsView({
+  estimates,
+  role,
+  canCreate,
+}: {
+  estimates: EstimateRecord[];
+  role?: string;
+  canCreate?: boolean;
+}) {
   return (
     <div className="page-stack">
       <div className="page-heading">
         <h1 className="text-page-title">RFQs & tenders</h1>
-        <CreateRfqButton />
+        {canCreate ? <CreateRfqButton /> : null}
       </div>
       <section className="surface-card panel-card" aria-label="RFQ list">
         <QuotationTable
@@ -29,7 +39,14 @@ function RfqsView({ estimates, role }: { estimates: EstimateRecord[]; role?: str
 async function RfqsSession() {
   const session = await getSession();
   if (!session) return <RfqsView estimates={[]} />;
-  return <RfqsView estimates={await listEstimates(session.organizationId)} role={session.role} />;
+  const estimates = filterEstimatesForRole(await listEstimates(session.organizationId), session.role);
+  return (
+    <RfqsView
+      estimates={estimates}
+      role={session.role}
+      canCreate={canSubmitEstimate(session.role)}
+    />
+  );
 }
 
 export default function RfqsPage() {
