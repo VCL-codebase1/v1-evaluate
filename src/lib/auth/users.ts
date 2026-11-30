@@ -142,7 +142,7 @@ export async function getSessionProfileByAuthId(authUserId: string): Promise<Ses
   await ensureDb();
   const rows = await sql()`
     select
-      u.id, u.organization_id, u.auth_user_id, u.email, u.name, u.role, u.is_active, u.must_change_password, u.failed_login_count, u.locked_until,
+      u.id, u.organization_id, u.auth_user_id, u.email, u.name, u.employee_number, u.role, u.is_active, u.must_change_password, u.failed_login_count, u.locked_until,
       o.name as organization_name,
       (select e.id from estimates e where e.organization_id = u.organization_id order by e.created_at desc limit 1) as estimate_id
     from users u

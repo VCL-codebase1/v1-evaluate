@@ -17,8 +17,10 @@ export async function ensureDb() {
           READY_TIMEOUT_MS,
         );
       });
+      // Require the last shared baseline migration. Newer columns are applied below with
+      // IF NOT EXISTS so deploys stay up even before `npm run db:migrate` records 0011.
       const rows = await Promise.race([
-        sql()`select 1 from schema_migrations where id = '0011_employee_and_preferred_currency' limit 1`,
+        sql()`select 1 from schema_migrations where id = '0009_quote_analysis' limit 1`,
         timeout,
       ]).finally(() => {
         if (timeoutId) clearTimeout(timeoutId);
