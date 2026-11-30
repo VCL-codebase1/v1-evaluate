@@ -8,7 +8,15 @@ export const metadata: Metadata = { title: "New RFQ registration" };
 async function NewRfqSession() {
   const session = await getSession();
   const originator = session?.name || session?.email || "";
-  return <NewRfqForm key={originator || "guest"} originator={originator} />;
+  return (
+    <NewRfqForm
+      key={originator || "guest"}
+      originator={originator}
+      employeeName={session?.name || ""}
+      employeeNumber={session?.employeeNumber || ""}
+      staffRole={session?.role || ""}
+    />
+  );
 }
 
 export default function NewRfqPage() {

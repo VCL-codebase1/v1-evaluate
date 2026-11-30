@@ -27,12 +27,23 @@ export async function PUT(request: Request, context: Context) {
   if (!isOrgAdmin(auth.session.role) && auth.session.role !== "Line Manager" && auth.session.role !== "Sales Director" && estimate.ownerUserId !== auth.session.userId) {
     return NextResponse.json({ error: "You do not have access to edit this estimate." }, { status: 403 });
   }
-  const body = (await request.json().catch(() => null)) as { lines?: Partial<SheetLine>[] } | null;
+  const body = (await request.json().catch(() => null)) as {
+    lines?: Partial<SheetLine>[];
+    preferredCurrency?: string | null;
+  } | null;
   if (!Array.isArray(body?.lines)) {
     return NextResponse.json({ error: "Send the sheet lines." }, { status: 400 });
   }
 
-  const result = await saveSheet(id, auth.session.organizationId, body.lines, auth.session.version, auth.session.email);
+  const result = await saveSheet(
+    id,
+    auth.session.organizationId,
+    body.lines,
+    auth.session.version,
+    auth.session.email,
+    auth.session.role,
+    body.preferredCurrency,
+  );
   if ("error" in result) {
     const status = result.error === "Estimate not found." ? 404 : "validation" in result ? 400 : 409;
     return NextResponse.json({ error: result.error }, { status });

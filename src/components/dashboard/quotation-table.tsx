@@ -1,20 +1,16 @@
 import Link from "next/link";
+import {
+  estimateNeedsYou,
+  estimateStatusLabel,
+  estimateStatusTone,
+} from "@/lib/estimate-status";
 import type { EstimateRecord } from "@/lib/types";
 
 function statusOf(estimate: EstimateRecord, role: string) {
-  if (estimate.reviewStage === "approved") return { label: "Finally Approved", tone: "approved", review: false };
-  if (estimate.reviewStage === "returned" || estimate.status === "rejected") {
-    return { label: "Returned to Rep", tone: "returned", review: false };
-  }
-  if (estimate.reviewStage === "draft") return { label: "Draft", tone: "draft", review: false };
-  const waitingOnDirector = estimate.workflowStep === "sales_director";
-  return {
-    label: waitingOnDirector
-      ? (role === "Sales Director" ? "Under your Final Review" : "Under Sales Director Review")
-      : "Under Line Manager Review",
-    tone: "review",
-    review: (role === "Line Manager" && !waitingOnDirector) || (role === "Sales Director" && waitingOnDirector),
-  };
+  const label = estimateStatusLabel(estimate.reviewStage, estimate.workflowStep, role);
+  const tone = estimateStatusTone(estimate.reviewStage);
+  const review = estimateNeedsYou(estimate, role);
+  return { label, tone, review };
 }
 
 function money(value: number | null) {

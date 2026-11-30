@@ -16,10 +16,13 @@ export async function POST(_request: Request, context: Context) {
   const { id } = await context.params;
   const estimate = await getEstimate(id, auth.session.organizationId);
   if (!estimate) return NextResponse.json({ error: "Estimate not found." }, { status: 404 });
-  if (!isOrgAdmin(auth.session.role) && estimate.ownerUserId !== auth.session.userId) {
+  const role = auth.session.role;
+  const ownsEstimate = estimate.ownerUserId === auth.session.userId;
+  const managerSubmit = role === "Line Manager" || role === "Sales Director";
+  if (!isOrgAdmin(role) && !ownsEstimate && !managerSubmit) {
     return NextResponse.json({ error: "You do not have access to submit this estimate." }, { status: 403 });
   }
-  const result = await submitSheet(id, auth.session.organizationId, auth.session.email, auth.session.version);
+  const result = await submitSheet(id, auth.session.organizationId, auth.session.email, auth.session.version, role);
   if ("error" in result) {
     const status = result.error === "Estimate not found." ? 404 : 400;
     return NextResponse.json({ error: result.error }, { status });

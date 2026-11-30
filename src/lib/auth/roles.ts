@@ -22,7 +22,24 @@ export function canDecideEstimate(role: string) {
 }
 
 export function canSubmitEstimate(role: string) {
-  return role === "Representative" || isOrgAdmin(role);
+  return (
+    role === "Representative"
+    || role === "Line Manager"
+    || role === "Sales Director"
+    || isOrgAdmin(role)
+  );
+}
+
+/** Line Manager submissions skip LM review and go straight to Sales Director. */
+export function submitWorkflowStep(role: string): WorkflowStep {
+  if (role === "Sales Director") return "final";
+  if (role === "Line Manager") return "sales_director";
+  return "line_manager";
+}
+
+/** Sales Director submissions are final approvals. */
+export function submitReviewStage(role: string): "in_review" | "approved" {
+  return role === "Sales Director" ? "approved" : "in_review";
 }
 
 export type WorkflowStep = "created" | "line_manager" | "sales_director" | "final";

@@ -14,8 +14,7 @@ export type SheetColId =
   | "base"
   | "other"
   | "bank1"
-  | "deliveryCity"
-  | "deliveryOutside"
+  | "delivery"
   | "markup"
   | "totalNgn"
   | "commission"
@@ -30,22 +29,32 @@ export type SheetColId =
   | "agency"
   | "shipping"
   | "warehouse"
-  | "delivery"
   | "subFx"
   | "exRate"
   | "subNgn";
+
+/** Columns at or after the FX subtotal — hidden when a client preferred currency is selected. */
+export const COLUMNS_AFTER_FX: SheetColId[] = [
+  "exRate",
+  "totalNgn",
+  "subNgn",
+  "installation",
+  "commission",
+  "grand",
+];
 
 export const SHEET_COLUMNS: Record<SourceMode, { id: SheetColId; label: string }[]> = {
   Local: [
     { id: "sn", label: "S/N" },
     { id: "currency", label: "Currency" },
     { id: "item", label: "Item description" },
-    { id: "base", label: "Base price (NGN)" },
+    { id: "base", label: "Base price" },
     { id: "other", label: "Other charges" },
     { id: "bank1", label: "Bank 1" },
-    { id: "deliveryCity", label: "Delivery within city" },
-    { id: "deliveryOutside", label: "Delivery outside Lagos" },
+    { id: "delivery", label: "Delivery" },
     { id: "markup", label: "Markup" },
+    { id: "subFx", label: "Sub-total (FX)" },
+    { id: "exRate", label: "Ex-rate" },
     { id: "totalNgn", label: "Total (NGN)" },
     { id: "commission", label: "Sales rep commission" },
     { id: "installation", label: "Installation" },
@@ -65,8 +74,7 @@ export const SHEET_COLUMNS: Record<SourceMode, { id: SheetColId; label: string }
     { id: "customs", label: "Custom duty" },
     { id: "soncap", label: "SONCAP" },
     { id: "agency", label: "Agency" },
-    { id: "deliveryCity", label: "Delivery within Lagos" },
-    { id: "deliveryOutside", label: "Delivery outside Lagos" },
+    { id: "delivery", label: "Delivery" },
     { id: "markup", label: "Markup" },
     { id: "subFx", label: "Sub-total (FX)" },
     { id: "exRate", label: "Ex-rate" },
@@ -94,7 +102,6 @@ export const SHEET_COLUMNS: Record<SourceMode, { id: SheetColId; label: string }
     { id: "warehouse", label: "Terminal + warehousing" },
     { id: "agency", label: "Agency" },
     { id: "delivery", label: "Delivery" },
-    { id: "deliveryOutside", label: "Delivery outside Lagos" },
     { id: "markup", label: "Markup" },
     { id: "subFx", label: "Sub-total (FX)" },
     { id: "exRate", label: "Exchange rate" },
@@ -122,12 +129,10 @@ export const UNIFIED_COLUMNS: { id: SheetColId; label: string; activeFor: Source
   { id: "shipping", label: "Shipping line", activeFor: ["Sea"] },
   { id: "warehouse", label: "Terminal + warehousing", activeFor: ["Sea"] },
   { id: "agency", label: "Agency", activeFor: ["Air", "Sea"] },
-  { id: "deliveryCity", label: "Delivery within city", activeFor: ["Local", "Air"] },
-  { id: "delivery", label: "Delivery", activeFor: ["Sea"] },
-  { id: "deliveryOutside", label: "Delivery outside Lagos", activeFor: ["Local", "Air", "Sea"] },
+  { id: "delivery", label: "Delivery", activeFor: ["Local", "Air", "Sea"] },
   { id: "markup", label: "Markup", activeFor: ["Local", "Air", "Sea"] },
-  { id: "subFx", label: "Sub-total (FX)", activeFor: ["Air", "Sea"] },
-  { id: "exRate", label: "Ex-rate", activeFor: ["Air", "Sea"] },
+  { id: "subFx", label: "Sub-total (FX)", activeFor: ["Local", "Air", "Sea"] },
+  { id: "exRate", label: "Ex-rate", activeFor: ["Local", "Air", "Sea"] },
   { id: "totalNgn", label: "Total (NGN)", activeFor: ["Local"] },
   { id: "subNgn", label: "Sub-total (NGN)", activeFor: ["Air", "Sea"] },
   { id: "installation", label: "Installation", activeFor: ["Local", "Air", "Sea"] },
@@ -140,8 +145,15 @@ export function columnActive(id: SheetColId, source: SourceMode) {
   return column ? column.activeFor.includes(source) : true;
 }
 
+export function visibleSheetColumns(preferredCurrency?: string | null) {
+  if (!preferredCurrency) return UNIFIED_COLUMNS;
+  return UNIFIED_COLUMNS.filter((column) => !COLUMNS_AFTER_FX.includes(column.id));
+}
+
 export const SHEET_NOTES: Record<SourceMode, string> = {
-  Local: "Local purchase uses NGN. Foreign-only charges stay visible but inactive.",
-  Air: "Airport / courier uses foreign currency. Local-only charges stay visible but inactive.",
-  Sea: "Sea freight uses foreign currency. Local-only charges stay visible but inactive.",
+  Local: "Local sourcing. Choose any currency; exchange rates apply when the line is not NGN.",
+  Air: "Airport / courier. Choose any currency; exchange rates apply when the line is not NGN.",
+  Sea: "Sea freight. Choose any currency; exchange rates apply when the line is not NGN.",
 };
+
+export const ALL_SHEET_CURRENCIES = ["NGN", "USD", "EUR", "GBP", "JPY", "OTHER"] as const;

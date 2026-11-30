@@ -1,3 +1,4 @@
+import { DELIVERY_ZONE_OPTIONS } from "@/lib/delivery-zones";
 import { formatAmount, formatGrandTotal } from "@/lib/estimation";
 import { SHEET_COLUMNS, SHEET_TABS, type SheetColId } from "@/lib/sheet-columns";
 import type { QuoteLine } from "@/lib/quote-analysis";
@@ -8,7 +9,7 @@ function cellValue(col: SheetColId, line: QuoteLine) {
     case "sn":
       return null;
     case "currency":
-      return line.source === "Local" ? "NGN" : line.currency;
+      return line.currency;
     case "item":
       return line.item || "—";
     case "qty":
@@ -19,11 +20,10 @@ function cellValue(col: SheetColId, line: QuoteLine) {
       return fieldValue(line.msc);
     case "bank1":
       return formatAmount(line.bank);
-    case "deliveryCity":
-    case "delivery":
-      return formatAmount(line.deliveryCharge);
-    case "deliveryOutside":
-      return fieldValue(line.deliveryOutside ?? "0");
+    case "delivery": {
+      const zone = DELIVERY_ZONE_OPTIONS.find((option) => option.value === (line.deliveryZone ?? "within_city"));
+      return `${zone?.label ?? "Within city"} · ${formatAmount(line.deliveryCharge)}`;
+    }
     case "markup":
       return formatAmount(line.markupAmount);
     case "totalNgn":

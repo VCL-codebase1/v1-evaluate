@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createEstimate, listEstimates } from "@/lib/estimates";
+import { filterEstimatesForRole } from "@/lib/estimate-status";
 import { getSession } from "@/lib/session";
 import { canSubmitEstimate } from "@/lib/auth/roles";
 
@@ -8,7 +9,8 @@ export async function GET() {
   if (!session) {
     return NextResponse.json({ error: "Sign in required." }, { status: 401 });
   }
-  return NextResponse.json({ estimates: await listEstimates(session.organizationId) });
+  const estimates = filterEstimatesForRole(await listEstimates(session.organizationId), session.role);
+  return NextResponse.json({ estimates });
 }
 
 export async function POST(request: Request) {

@@ -1,7 +1,8 @@
 const parseAmount = (value: string) => Number(value.replace(/,/g, "").trim()) || 0;
 const roundMoney = (value: number) => Math.round(value * 100) / 100;
 import type { PricingRules } from "@/lib/commercial-types";
-import type { ExchangeRateTable, SheetLine } from "@/lib/types";
+import { deliveryZoneMultiplier, isDeliveryZone } from "@/lib/delivery-zones";
+import type { DeliveryZone, ExchangeRateTable, SheetLine } from "@/lib/types";
 
 export type QuoteLine = SheetLine & {
   surcharge: number;
@@ -27,6 +28,13 @@ export type QuoteLine = SheetLine & {
   extendedNgn: number;
 };
 
+function resolveDeliveryZone(line: SheetLine): DeliveryZone {
+  if (isDeliveryZone(line.deliveryZone)) return line.deliveryZone;
+  // Legacy rows that only had a manual outside amount.
+  if (line.deliveryOutside?.trim() && parseAmount(line.deliveryOutside) > 0) return "outside_lagos";
+  return "within_city";
+}
+
 export function priceQuoteLines(lines: SheetLine[], rates: ExchangeRateTable, rules: PricingRules): QuoteLine[] {
   return lines.map((line) => {
     const base = parseAmount(line.base);
@@ -47,8 +55,14 @@ export function priceQuoteLines(lines: SheetLine[], rates: ExchangeRateTable, ru
     const agent = local ? 0 : percent(base, line.agencyRate?.trim() ? parseAmount(line.agencyRate) : courier ? rules.courierAgency : sea ? rules.seaAgency : rules.agency);
     const shipping = sea ? percent(base, line.shippingRate?.trim() ? parseAmount(line.shippingRate) : rules.shipping) : 0;
     const warehouseCharge = sea ? line.warehouse?.trim() ? parseAmount(line.warehouse) : percent(shipping, rules.warehouse) : 0;
-    const deliveryCharge = line.delivery?.trim() ? parseAmount(line.delivery) : percent(base, localPurchase ? rules.localPurchaseDelivery : local ? rules.localDelivery : courier ? rules.courierDelivery : sea ? rules.seaDelivery : rules.delivery);
-    const deliveryOutsideCharge = parseAmount(line.deliveryOutside ?? "");
+    const hasExplicitZone = isDeliveryZone(line.deliveryZone);
+    const zone = resolveDeliveryZone(line);
+    const cityDelivery = line.delivery?.trim()
+      ? parseAmount(line.delivery)
+      : percent(base, localPurchase ? rules.localPurchaseDelivery : local ? rules.localDelivery : courier ? rules.courierDelivery : sea ? rules.seaDelivery : rules.delivery);
+    const deliveryCharge = roundMoney(cityDelivery * (hasExplicitZone ? deliveryZoneMultiplier(zone) : 1));
+    // Legacy sheets without deliveryZone still honor a manual outside amount.
+    const deliveryOutsideCharge = hasExplicitZone ? 0 : parseAmount(line.deliveryOutside ?? "");
     const vat = local && !localPurchase && line.applyVat ? percent(base, rules.vat) : 0;
     const withholding = local && !localPurchase && line.applyVat ? -percent(base, rules.withholding) : 0;
     const soncapShipment = !local && line.applySoncap ? line.soncapAmount?.trim() ? parseAmount(line.soncapAmount) : rules.soncap : 0;
@@ -57,12 +71,40 @@ export function priceQuoteLines(lines: SheetLine[], rates: ExchangeRateTable, ru
     const markupAmount = percent(base + (local ? 0 : freight), markupRate);
     const rawCost = base + other + surcharge + insurance + bank + bank2 + freight + customs + agent + shipping + warehouseCharge + deliveryCharge + deliveryOutsideCharge + vat + withholding + soncap + markupAmount;
     const systemCost = roundMoney(rawCost);
-    const rate = local ? 1 : line.exchangeRateOverride?.trim() ? parseAmount(line.exchangeRateOverride) : rates[line.currency] ?? 0;
+    const rate = line.currency === "NGN"
+      ? 1
+      : line.exchangeRateOverride?.trim()
+        ? parseAmount(line.exchangeRateOverride)
+        : rates[line.currency] ?? 0;
     const unitNgn = roundMoney(rawCost * rate);
     const extendedNgn = roundMoney(rawCost * rate * qty);
     const installationRate = line.installation?.trim() ? parseAmount(line.installation) : local ? rules.localInstallation : rules.installation;
     const installationCharge = percent(extendedNgn, installationRate);
     const commission = percent(extendedNgn, rules.commission);
-    return { ...line, surcharge, insurance, bank, bank2, customs, agent, shipping, warehouseCharge, deliveryCharge, deliveryOutsideCharge, installationCharge, vat, withholding, commission, soncap, soncapShipment, markupAmount, systemCost, rate, unitNgn, extendedNgn };
+    return {
+      ...line,
+      deliveryZone: zone,
+      surcharge,
+      insurance,
+      bank,
+      bank2,
+      customs,
+      agent,
+      shipping,
+      warehouseCharge,
+      deliveryCharge,
+      deliveryOutsideCharge,
+      installationCharge,
+      vat,
+      withholding,
+      commission,
+      soncap,
+      soncapShipment,
+      markupAmount,
+      systemCost,
+      rate,
+      unitNgn,
+      extendedNgn,
+    };
   });
 }

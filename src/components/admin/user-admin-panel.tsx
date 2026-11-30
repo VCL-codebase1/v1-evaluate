@@ -9,6 +9,7 @@ type User = {
   id: string;
   email: string;
   name: string;
+  employeeNumber?: string;
   role: string;
   isActive: boolean;
   mustChangePassword: boolean;
@@ -22,7 +23,7 @@ export function UserAdminPanel() {
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [form, setForm] = useState({ email: "", name: "", role: "Representative", password: "" });
+  const [form, setForm] = useState({ email: "", name: "", employeeNumber: "", role: "Representative", password: "" });
   const [busy, setBusy] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -57,7 +58,7 @@ export function UserAdminPanel() {
       });
       const data = (await res.json()) as { error?: string; user?: User };
       if (!res.ok) throw new Error(data.error || "Failed to create user");
-      setForm({ email: "", name: "", role: "Representative", password: "" });
+      setForm({ email: "", name: "", employeeNumber: "", role: "Representative", password: "" });
       const createdUser = data.user;
       if (createdUser) setUsers((current) => [createdUser, ...current]);
       toast.success("User created. Share the sign-in password securely.");
@@ -116,9 +117,10 @@ export function UserAdminPanel() {
         <h2 className="text-section-title">Provision user</h2>
         <form onSubmit={createUser} className="form-fields">
           <TextField label="Email" name="email" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required />
-          <TextField label="Name" name="name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
+          <TextField label="Employee name" name="name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
+          <TextField label="Employee number" name="employeeNumber" value={form.employeeNumber} onChange={(e) => setForm({ ...form, employeeNumber: e.target.value })} />
           <label className="field">
-            <span>Role</span>
+            <span>Staff role</span>
             <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
               {ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
             </select>
@@ -140,7 +142,7 @@ export function UserAdminPanel() {
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>Email</th><th>Name</th><th>Role</th><th>Status</th><th>Last login</th><th>Actions</th>
+                  <th>Email</th><th>Employee name</th><th>Employee number</th><th>Staff role</th><th>Status</th><th>Last login</th><th>Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -148,6 +150,23 @@ export function UserAdminPanel() {
                   <tr key={u.id}>
                     <td>{u.email}</td>
                     <td>{u.name}</td>
+                    <td>
+                      <input
+                        className="sheet-input"
+                        value={u.employeeNumber ?? ""}
+                        disabled={busy === u.id || u.role === "Super Admin"}
+                        aria-label={`Employee number for ${u.name}`}
+                        onBlur={(e) => {
+                          const next = e.target.value.trim();
+                          if (next === (u.employeeNumber ?? "")) return;
+                          void patchUser(u.id, { employeeNumber: next }, "Employee number updated");
+                        }}
+                        onChange={(e) => {
+                          const value = e.target.value;
+                          setUsers((current) => current.map((user) => user.id === u.id ? { ...user, employeeNumber: value } : user));
+                        }}
+                      />
+                    </td>
                     <td>
                       {u.role === "Super Admin" ? "Super Admin" : <select value={u.role} disabled={busy === u.id} onChange={(e) => void patchUser(u.id, { role: e.target.value }, "Role updated")}>
                         {ROLES.map((r) => <option key={r} value={r}>{r}</option>)}

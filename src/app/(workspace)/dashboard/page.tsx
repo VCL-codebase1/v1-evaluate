@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { DashboardView } from "@/components/dashboard/dashboard-view";
+import { filterEstimatesForRole } from "@/lib/estimate-status";
 import { computeDashboardSummary, listEstimates } from "@/lib/estimates";
 import { getSession } from "@/lib/session";
 import { WORKFLOW_STEPS } from "@/lib/constants";
@@ -28,7 +29,7 @@ async function DashboardSession() {
   if (!session) {
     return <DashboardView role="Representative" summary={EMPTY_SUMMARY} estimates={EMPTY_ESTIMATES} />;
   }
-  const estimates = await listEstimates(session.organizationId);
+  const estimates = filterEstimatesForRole(await listEstimates(session.organizationId), session.role);
   return (
     <DashboardView
       role={session.role}

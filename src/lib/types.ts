@@ -2,6 +2,7 @@ export type SessionUser = {
   email: string;
   role: string;
   name: string;
+  employeeNumber?: string;
   estimateId: string;
   version: string;
   organizationId: string;
@@ -45,6 +46,8 @@ export type EstimateRecord = {
 
 export type SourcingType = "Local" | "Foreign";
 
+export type DeliveryZone = "within_city" | "outside_lagos" | "outside_state" | "none";
+
 export type SheetLine = {
   id: string;
   item: string;
@@ -64,6 +67,7 @@ export type SheetLine = {
   sourcing?: SourcingType;
   delivery?: string;
   deliveryOutside?: string;
+  deliveryZone?: DeliveryZone;
   exchangeRateOverride?: string;
   otherCurrencyCode?: string;
   warehouse?: string;
@@ -87,6 +91,7 @@ export type SheetRecord = {
   lines: SheetLine[];
   submittedAt: string | null;
   submittedBy: string | null;
+  preferredCurrency?: SheetCurrency | "";
   pricingSnapshot?: import("@/lib/commercial-types").PricingRules | null;
   rateSnapshot?: ExchangeRateTable | null;
 };

@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { EstimationSheet } from "@/components/estimation/estimation-sheet";
 import { canManageExchangeRates, canSubmitEstimate } from "@/lib/auth/roles";
+import { canEditEstimateSheet } from "@/lib/estimate-status";
 import { getEstimate } from "@/lib/estimates";
 import { getSession } from "@/lib/session";
 
@@ -45,6 +46,8 @@ async function EstimationSession({
     );
   }
 
+  const isOwner = estimate.ownerUserId === session.userId;
+  const editable = canEditEstimateSheet(session.role, estimate.reviewStage, isOwner);
   const originator = canSubmitEstimate(session.role);
   return (
     <EstimationSheet
@@ -52,6 +55,7 @@ async function EstimationSession({
       version={estimate.version || session.version}
       mode={originator ? "originator" : "reviewer"}
       canEditRates={canManageExchangeRates(session.role)}
+      editable={editable}
     />
   );
 }

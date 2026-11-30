@@ -18,7 +18,7 @@ export async function ensureDb() {
         );
       });
       const rows = await Promise.race([
-        sql()`select 1 from schema_migrations where id = '0009_quote_analysis' limit 1`,
+        sql()`select 1 from schema_migrations where id = '0011_employee_and_preferred_currency' limit 1`,
         timeout,
       ]).finally(() => {
         if (timeoutId) clearTimeout(timeoutId);
@@ -27,6 +27,8 @@ export async function ensureDb() {
         throw new Error("Database migrations are not current. Run `npm run db:migrate` before starting the application.");
       }
       await sql()`alter table estimates add column if not exists qref text not null default ''`;
+      await sql()`alter table users add column if not exists employee_number text not null default ''`;
+      await sql()`alter table estimate_sheets add column if not exists preferred_currency text not null default ''`;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       const reason = /schema_migrations|relation .* does not exist|migrations are not current/i.test(message)

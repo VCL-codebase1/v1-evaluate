@@ -25,6 +25,7 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as {
     email?: string;
     name?: string;
+    employeeNumber?: string;
     role?: string;
     password?: string;
     invite?: boolean;
@@ -32,6 +33,7 @@ export async function POST(request: Request) {
 
   const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
   const name = typeof body?.name === "string" ? body.name.trim() : "";
+  const employeeNumber = typeof body?.employeeNumber === "string" ? body.employeeNumber.trim() : "";
   const role = typeof body?.role === "string" ? body.role : "";
   const password = typeof body?.password === "string" ? body.password : "";
   if (body?.invite === true) {
@@ -90,6 +92,7 @@ export async function POST(request: Request) {
     const user = await createUser({
       email,
       name,
+      employeeNumber,
       role,
       organizationId: session.organizationId,
       authUserId: createdAuthUserId,
