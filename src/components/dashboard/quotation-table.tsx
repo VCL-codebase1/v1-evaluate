@@ -6,10 +6,10 @@ import {
 } from "@/lib/estimate-status";
 import type { EstimateRecord } from "@/lib/types";
 
-function statusOf(estimate: EstimateRecord, role: string) {
+function statusOf(estimate: EstimateRecord, role: string, userId?: string) {
   const label = estimateStatusLabel(estimate.reviewStage, estimate.workflowStep, role);
   const tone = estimateStatusTone(estimate.reviewStage);
-  const review = estimateNeedsYou(estimate, role);
+  const review = estimateNeedsYou(estimate, role, userId);
   return { label, tone, review };
 }
 
@@ -33,10 +33,12 @@ function defaultHref(estimate: EstimateRecord, review: boolean) {
 export function QuotationTable({
   estimates,
   role = "Representative",
+  userId,
   viewHref,
 }: {
   estimates: EstimateRecord[];
   role?: string;
+  userId?: string;
   viewHref?: (estimate: EstimateRecord) => string;
 }) {
   return (
@@ -62,7 +64,7 @@ export function QuotationTable({
             </tr>
           ) : (
             estimates.map((estimate) => {
-              const status = statusOf(estimate, role);
+              const status = statusOf(estimate, role, userId);
               const href = viewHref?.(estimate) ?? defaultHref(estimate, status.review);
               return (
               <tr key={estimate.id}>

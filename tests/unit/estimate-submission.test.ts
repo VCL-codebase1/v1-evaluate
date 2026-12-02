@@ -4,6 +4,7 @@ import { getEstimate, submitSheet } from "@/lib/db";
 
 jest.mock("@/lib/api", () => ({ requireSession: jest.fn() }));
 jest.mock("@/lib/db", () => ({ getEstimate: jest.fn(), submitSheet: jest.fn() }));
+jest.mock("@/lib/notifications/notify", () => ({ notifyEstimateEvent: jest.fn(async () => undefined) }));
 
 const session = {
   userId: "rep-a", name: "Alex", email: "alex@example.test", role: "Representative",

@@ -7,7 +7,7 @@ import { DEFAULT_RATES } from "@/lib/estimation";
 import { ensureDb } from "@/lib/db/schema";
 import { sql } from "@/lib/db/client";
 import { isDeliveryZone } from "@/lib/delivery-zones";
-import { submitReviewStage, submitWorkflowStep } from "@/lib/auth/roles";
+import { returnTargetLabel, returnWorkflowStep, submitReviewStage, submitWorkflowStep } from "@/lib/auth/roles";
 import type {
   AuditEvent,
   DashboardSummary,
@@ -547,6 +547,10 @@ export async function submitSheet(
         rates,
         summary,
       },
+      notify: {
+        kind: nextStage === "approved" ? "approved" as const : "submitted" as const,
+        nextStep: nextStep,
+      },
     };
   });
 }
@@ -577,8 +581,10 @@ export async function decideSheet(
     }
     const isFinalApproval = decision === "approved" && workflowStep === "sales_director";
     const nextStage: ReviewStage = decision === "returned" ? "returned" : isFinalApproval ? "approved" : "in_review";
-    // Returned estimates go back to LM (not the sales rep) for correction.
-    const nextWorkflowStep = decision === "returned" ? "line_manager" : isFinalApproval ? "final" : "sales_director";
+    // Reverse hierarchy: SD → LM → Rep.
+    const nextWorkflowStep = decision === "returned"
+      ? returnWorkflowStep(workflowStep)
+      : isFinalApproval ? "final" : "sales_director";
     const { rates: organizationRates } = await getExchangeRateSettings(organizationId, db);
     const rates = current.rateSnapshot ?? organizationRates;
     const summary = quoteSummary(current.lines, rates, effectiveRules);
@@ -593,16 +599,27 @@ export async function decideSheet(
       where id = ${id} and organization_id = ${organizationId}
     `;
     const note = text(comment);
+    const returnedTo = returnTargetLabel(workflowStep);
     const decisionDetail = decision === "approved"
       ? isFinalApproval ? "Finally approved by Sales Director" : "Approved by Line Manager; sent to Sales Director"
-      : `Returned by ${actorRole}`;
+      : `Returned to ${returnedTo}`;
+    const actorLabel = `${actor} (${actorRole})`;
     await recordAudit({
       organizationId,
-      actor: `${actor} (${actorRole})`,
+      actor: actorLabel,
       action: decision === "returned" ? "sheet.returned" : isFinalApproval ? "sheet.approved" : "sheet.advanced",
       estimateId: id,
       detail: note ? `${decisionDetail}: ${note}` : decisionDetail,
     }, db);
+    if (note) {
+      await recordAudit({
+        organizationId,
+        actor: actorLabel,
+        action: "sheet.comment",
+        estimateId: id,
+        detail: note,
+      }, db);
+    }
 
     return {
       sheet: {
@@ -615,8 +632,35 @@ export async function decideSheet(
         rates,
         summary,
       },
+      notify: {
+        kind: decision === "returned" ? "returned" as const : isFinalApproval ? "approved" as const : "advanced" as const,
+        comment: note || undefined,
+        nextStep: nextWorkflowStep,
+      },
     };
   });
+}
+
+export async function addEstimateComment(
+  id: string,
+  organizationId: string,
+  actor: string,
+  actorRole: string,
+  comment: string,
+) {
+  await ensureDb();
+  const note = text(comment);
+  if (!note) return { error: "Enter a comment." as const, validation: true as const };
+  const estimate = await getEstimate(id, organizationId);
+  if (!estimate) return { error: "Estimate not found." as const };
+  await recordAudit({
+    organizationId,
+    actor: `${actor} (${actorRole})`,
+    action: "sheet.comment",
+    estimateId: id,
+    detail: note,
+  });
+  return { estimate, comment: note };
 }
 
 export async function saveExchangeRates(

@@ -25,6 +25,8 @@ import type { QuoteLine } from "@/lib/quote-analysis";
 import type { DeliveryZone, ExchangeRateTable, ReviewStage, SheetCurrency, SheetLine, SourceMode } from "@/lib/types";
 import { DEFAULT_RULES, type PricingRules } from "@/lib/commercial-types";
 
+const SOURCE_OPTIONS = SHEET_TABS;
+
 const RATE_FIELDS = [
   { currency: "GBP" as const, label: "GBP / NGN" },
   { currency: "EUR" as const, label: "EUR / NGN" },
@@ -49,18 +51,22 @@ export function EstimationSheet({
   mode = "originator",
   canEditRates = false,
   editable = true,
+  embedded = false,
+  onSaved,
 }: {
   estimateId: string;
   version?: string;
   mode?: "originator" | "reviewer";
   canEditRates?: boolean;
   editable?: boolean;
+  /** Render inside approval (or similar) without the page chrome / auto-navigation. */
+  embedded?: boolean;
+  onSaved?: () => void;
 }) {
   const router = useRouter();
   const estimateIdRef = useRef(estimateId);
   const scroller = useRef<HTMLDivElement>(null);
   const [lines, setLines] = useState<SheetLine[]>(() => [blankSheetLine("line-1")]);
-  const [setAll, setSetAll] = useState<SourceMode>("Local");
   const [rates, setRates] = useState<ExchangeRateTable>(DEFAULT_RATES);
   const [rules, setRules] = useState<PricingRules>(DEFAULT_RULES);
   const [reviewStage, setReviewStage] = useState<ReviewStage>("draft");
@@ -81,9 +87,13 @@ export function EstimationSheet({
       .map((line) => line.currency),
   )];
   const columns = useMemo(() => visibleSheetColumns(preferredCurrency || null), [preferredCurrency]);
-  const preferredTotal = preferredCurrency
+  const showPreferredGrandTotal = Boolean(preferredCurrency && preferredCurrency !== "NGN");
+  const preferredTotal = showPreferredGrandTotal && preferredCurrency
     ? convertNgnToCurrency(summary.grandTotalNgn, preferredCurrency, rates)
     : null;
+  const dominantSource = lines[0]?.source ?? "Local";
+  const canSubmitNow = mode === "originator" && (reviewStage === "draft" || reviewStage === "returned");
+  const canSaveNow = editable && reviewStage !== "approved";
 
   useEffect(() => {
     let active = true;
@@ -111,7 +121,6 @@ export function EstimationSheet({
           ? payload.lines.map((line) => ({ ...blankSheetLine(line.id, line.source), ...line }))
           : [blankSheetLine("line-1")];
         setLines(nextLines);
-        setSetAll(nextLines[0]?.source ?? "Local");
         setRates({ ...DEFAULT_RATES, ...payload.rates });
         setRules(payload.rules ?? DEFAULT_RULES);
         setReviewStage(payload.reviewStage ?? "draft");
@@ -131,11 +140,6 @@ export function EstimationSheet({
     };
   }, [estimateId, loadAttempt]);
 
-  function applySetAll(next: SourceMode) {
-    setSetAll(next);
-    setLines((current) => current.map((line) => applySource(line, next)));
-  }
-
   function updateLine(id: string, patch: Partial<SheetLine>) {
     setLines((current) =>
       current.map((line) => {
@@ -147,6 +151,17 @@ export function EstimationSheet({
         return next;
       }),
     );
+  }
+
+  function afterPersist(nextStage?: ReviewStage) {
+    if (nextStage) setReviewStage(nextStage);
+    onSaved?.();
+    if (embedded) {
+      router.refresh();
+      return;
+    }
+    router.push(`/approval?estimate=${encodeURIComponent(estimateIdRef.current)}`);
+    router.refresh();
   }
 
   async function persistRates() {
@@ -184,10 +199,8 @@ export function EstimationSheet({
         toast.error(payload?.error ?? "Unable to save this draft.");
         return;
       }
-      if (payload?.reviewStage) setReviewStage(payload.reviewStage);
-      toast.success(mode === "reviewer" ? "Sheet saved" : "Draft saved", { persist: true });
-      router.push(`/approval?estimate=${encodeURIComponent(estimateIdRef.current)}`);
-      router.refresh();
+      toast.success(mode === "reviewer" || reviewStage === "in_review" ? "Sheet saved" : "Draft saved", { persist: true });
+      afterPersist(payload?.reviewStage);
     } catch {
       toast.error("Unable to save this draft. Check your connection and try again.");
     } finally {
@@ -225,8 +238,7 @@ export function EstimationSheet({
       } else {
         toast.success("Estimate submitted for review", { persist: true });
       }
-      router.push(`/approval?estimate=${encodeURIComponent(estimateIdRef.current)}`);
-      router.refresh();
+      afterPersist(payload?.reviewStage);
     } catch {
       toast.error("Unable to submit this estimate. Check your connection and try again.");
     } finally {
@@ -247,11 +259,25 @@ export function EstimationSheet({
   }
 
   function renderCell(col: SheetColId, line: QuoteLine, index: number) {
-    const local = isLocalSource(line) || setAll === "Local";
-    const inactive = !columnActive(col, setAll);
+    const local = isLocalSource(line);
+    const inactive = !columnActive(col, line.source);
     switch (col) {
       case "sn":
         return <span className="sheet-index">{index + 1}</span>;
+      case "source":
+        return (
+          <select
+            className="sheet-select"
+            value={line.source}
+            disabled={locked}
+            aria-label={`Source ${index + 1}`}
+            onChange={(event) => updateLine(line.id, { source: event.target.value as SourceMode })}
+          >
+            {SOURCE_OPTIONS.map((option) => (
+              <option key={option.source} value={option.source}>{option.label}</option>
+            ))}
+          </select>
+        );
       case "currency":
         return (
           <select
@@ -379,8 +405,8 @@ export function EstimationSheet({
 
   if (loading || loadError) {
     return (
-      <div className="page-stack">
-        <h1 className="text-page-title">Estimation sheet</h1>
+      <div className={embedded ? "sheet-embedded" : "page-stack"}>
+        {!embedded ? <h1 className="text-page-title">Estimation sheet</h1> : <h2>Estimation sheet</h2>}
         {loading ? <p role="status">Loading estimation sheet…</p> : (
           <div>
             <p className="text-error" role="alert">{loadError}</p>
@@ -393,28 +419,31 @@ export function EstimationSheet({
 
   const submitLabel = reviewStage === "approved"
     ? "Finally approved"
-    : reviewStage === "in_review" && !editable
+    : reviewStage === "in_review"
       ? "Submitted for review"
       : pending === "submit"
         ? "Submitting…"
         : "Submit for review";
 
   return (
-    <div className="page-stack">
+    <div className={embedded ? "sheet-embedded" : "page-stack"}>
       <div className="page-heading">
-        <h1 className="text-page-title">Estimation sheet</h1>
-        {mode === "originator" ? (
-          <Button type="button" variant="primary" size="sm" onClick={submit} disabled={locked || pending !== null || missingRates.length > 0 || reviewStage === "in_review"}>
-            {submitLabel}
-          </Button>
-        ) : (
-          <button type="button" className="add-item-btn" onClick={() => void saveDraft()} disabled={locked || pending !== null || missingRates.length > 0}>
-            {pending === "save" ? "Saving…" : "Save sheet"}
-          </button>
-        )}
+        {embedded ? <h2>Estimation sheet</h2> : <h1 className="text-page-title">Estimation sheet</h1>}
+        <div className="sheet-heading-actions">
+          {canSaveNow ? (
+            <Button type="button" variant="quiet" size="sm" onClick={() => void saveDraft()} disabled={pending !== null || missingRates.length > 0}>
+              {pending === "save" ? "Saving…" : mode === "reviewer" || reviewStage === "in_review" ? "Save sheet" : "Save draft"}
+            </Button>
+          ) : null}
+          {mode === "originator" ? (
+            <Button type="button" variant="primary" size="sm" onClick={submit} disabled={!canSubmitNow || pending !== null || missingRates.length > 0}>
+              {submitLabel}
+            </Button>
+          ) : null}
+        </div>
       </div>
       {reviewStage === "returned" ? (
-        <p className="text-error" role="status">This estimate was returned to LM. Correct the sheet and send it for review again.</p>
+        <p className="text-error" role="status">This estimate was returned for correction. Update the sheet and send it for review again.</p>
       ) : null}
 
       <section className="surface-card panel-card sheet-rates-card">
@@ -469,20 +498,6 @@ export function EstimationSheet({
       </section>
 
       <div className="sheet-toolbar">
-        <div className="set-all">
-          <span>Set all:</span>
-          {SHEET_TABS.map((tab) => (
-            <button
-              key={tab.source}
-              type="button"
-              className={tab.source === setAll ? "mode-chip is-selected" : "mode-chip"}
-              onClick={() => applySetAll(tab.source)}
-              disabled={locked}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
         <label className="sheet-preferred-currency">
           <span>Client preferred currency</span>
           <select
@@ -503,29 +518,24 @@ export function EstimationSheet({
             type="button"
             variant="primary"
             size="sm"
-            onClick={() => setLines((current) => [...current, blankSheetLine(crypto.randomUUID(), setAll)])}
+            onClick={() => setLines((current) => [...current, blankSheetLine(crypto.randomUUID(), dominantSource)])}
             disabled={locked}
           >
             + Add item
           </Button>
-          {mode === "originator" ? (
-            <Button type="button" variant="quiet" size="sm" onClick={saveDraft} disabled={locked || pending !== null || missingRates.length > 0}>
-              {pending === "save" ? "Saving…" : "Save draft"}
-            </Button>
-          ) : null}
         </div>
       </div>
 
-      <p className="manager-note">{SHEET_NOTES[setAll]}</p>
+      <p className="manager-note">{SHEET_NOTES[dominantSource]} Choose Local, Air, or Freight per row from the Source column.</p>
       {!loading && !rulesConfigured ? <p className="text-error" role="alert">This organization has not entered pricing rules yet. Ask an administrator to set them before submitting a quotation.</p> : null}
       {missingRates.length > 0 ? (
         <p className="text-error" role="alert">
           Set an NGN exchange rate for {missingRates.join(", ")} above or on each affected line before saving or submitting.
         </p>
       ) : null}
-      {preferredCurrency ? (
+      {showPreferredGrandTotal ? (
         <p className="manager-note">
-          Showing costs through Sub-total (FX). Columns after FX are hidden while a client preferred currency is selected.
+          Showing costs through Sub-total (FX). A preferred-currency grand total is shown below in addition to NGN.
         </p>
       ) : null}
 
@@ -548,7 +558,7 @@ export function EstimationSheet({
               <thead>
                 <tr>
                   {columns.map((column) => (
-                    <th key={column.id} scope="col" className={columnActive(column.id, setAll) ? undefined : "is-inactive"}>
+                    <th key={column.id} scope="col">
                       {column.label}
                     </th>
                   ))}
@@ -564,7 +574,7 @@ export function EstimationSheet({
                           column.id === "sn" ? "sticky-col sheet-index" : "",
                           column.id === "item" ? "sticky-col sticky-second" : "",
                           column.id === "grand" ? "sheet-line-subtotal" : "",
-                          columnActive(column.id, setAll) ? "" : "is-inactive",
+                          columnActive(column.id, line.source) ? "" : "is-inactive",
                         ].filter(Boolean).join(" ") || undefined}
                       >
                         {renderCell(column.id, line, index)}
@@ -580,19 +590,20 @@ export function EstimationSheet({
           <p className="sheet-note">
             Items {summary.itemCount} · {estimateId} · {version}
           </p>
-          {preferredCurrency ? (
-            <p className="breakdown-grand">
-              <span>Grand total ({preferredCurrency})</span>
-              <strong>
-                {preferredTotal == null ? "Set exchange rate" : formatGrandTotal(preferredTotal)}
-              </strong>
-            </p>
-          ) : (
+          <div className="sheet-grand-totals">
             <p className="breakdown-grand">
               <span>Grand total (NGN)</span>
               <strong>{formatGrandTotal(summary.grandTotalNgn)}</strong>
             </p>
-          )}
+            {showPreferredGrandTotal && preferredCurrency ? (
+              <p className="breakdown-grand">
+                <span>Grand total ({preferredCurrency})</span>
+                <strong>
+                  {preferredTotal == null ? "Set exchange rate" : formatGrandTotal(preferredTotal)}
+                </strong>
+              </p>
+            ) : null}
+          </div>
         </div>
       </section>
     </div>

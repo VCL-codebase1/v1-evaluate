@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { EstimationSheet } from "@/components/estimation/estimation-sheet";
-import { canManageExchangeRates, canSubmitEstimate } from "@/lib/auth/roles";
+import { canManageExchangeRates, canSubmitEstimate, isOrgAdmin } from "@/lib/auth/roles";
 import { canEditEstimateSheet } from "@/lib/estimate-status";
 import { getEstimate } from "@/lib/estimates";
 import { getSession } from "@/lib/session";
@@ -48,7 +48,10 @@ async function EstimationSession({
 
   const isOwner = estimate.ownerUserId === session.userId;
   const editable = canEditEstimateSheet(session.role, estimate.reviewStage, isOwner);
-  const originator = canSubmitEstimate(session.role);
+  // Reviewers editing someone else's in-review sheet need save actions, not submit chrome.
+  const reviewerEdit = estimate.reviewStage === "in_review"
+    && (session.role === "Line Manager" || session.role === "Sales Director" || isOrgAdmin(session.role));
+  const originator = canSubmitEstimate(session.role) && !reviewerEdit;
   return (
     <EstimationSheet
       estimateId={estimate.id}

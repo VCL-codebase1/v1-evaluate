@@ -3,6 +3,7 @@
  * Uses Postgres (DATABASE_URL) for persistence. Callers must await these functions.
  */
 export {
+  addEstimateComment,
   computeDashboardSummary,
   createEstimate,
   decideSheet,

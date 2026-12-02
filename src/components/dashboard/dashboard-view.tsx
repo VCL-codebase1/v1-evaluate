@@ -9,10 +9,12 @@ const MANAGER_STEPS = ["Estimate Created", "Approved by Sales Director", "Quotat
 
 export function DashboardView({
   role,
+  userId,
   summary,
   estimates,
 }: {
   role: string;
+  userId?: string;
   summary: DashboardSummary;
   estimates: EstimateRecord[];
 }) {
@@ -32,7 +34,7 @@ export function DashboardView({
           <h2 id="queue-title" className="text-panel-title">Quotation queue</h2>
           <ButtonLink href="/rfqs" variant="quiet" size="sm">View all estimates</ButtonLink>
         </div>
-        <QuotationTable estimates={estimates} role={role} />
+        <QuotationTable estimates={estimates} role={role} userId={userId} />
       </section>
       <WorkflowPanel
         steps={manager ? MANAGER_STEPS : summary.steps}

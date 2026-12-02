@@ -3,14 +3,20 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { EstimationSheet } from "@/components/estimation/estimation-sheet";
 import { RfqDetailsCard } from "@/components/rfq/rfq-details-card";
 import { DEFAULT_RULES, type PricingRules } from "@/lib/commercial-types";
+import { auditActionLabel, auditComment, auditStamp } from "@/lib/audit-display";
+import { canManageExchangeRates, isOrgAdmin, returnTargetLabel } from "@/lib/auth/roles";
 import {
+  canEditEstimateSheet,
+  canResubmitReturnedEstimate,
   estimateNeedsYou,
   estimateStatusLabel,
   estimateStatusTone,
 } from "@/lib/estimate-status";
 import { DEFAULT_RATES, formatGrandTotal, summarizeSheet } from "@/lib/estimation";
+import { playNotificationSound } from "@/lib/notifications/sound";
 import { toast } from "@/lib/toast";
 import type { AuditEvent, EstimateRecord, ExchangeRateTable, ReviewStage, SheetLine } from "@/lib/types";
 
@@ -31,34 +37,17 @@ type SheetPayload = {
   summary: { grandTotalNgn: number };
 };
 
-function historyAction(event: AuditEvent) {
-  if (event.action === "estimate.created") return "created";
-  if (event.action === "sheet.saved") return "Sheet updated";
-  if (event.action === "sheet.submitted") return "Submitted for Line Manager review";
-  if (event.action === "sheet.advanced") return "Line Manager approved; sent to Sales Director";
-  if (event.action === "sheet.approved") return "Final approval; rates and rules frozen; costs saved to history";
-  if (event.action === "sheet.returned") return "Returned to LM for correction";
-  return event.detail || "Updated";
+function workflowPillClass(index: number, activeStep: number, selected: boolean) {
+  if (!selected || activeStep < 0) return "workflow-pill";
+  if (index < activeStep) return "workflow-pill is-done";
+  if (index === activeStep) return "workflow-pill is-current";
+  return "workflow-pill is-waiting";
 }
 
-function historyStamp(value: string) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat("en-GB", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hourCycle: "h23",
-  }).format(date);
-}
-
-function fieldValue(value: string) {
-  const amount = Number(value.replace(/,/g, ""));
-  if (!value.trim() || !Number.isFinite(amount)) return value || "0";
-  return new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(amount);
+function progressWidth(activeStep: number) {
+  if (activeStep < 0) return "2%";
+  if (STEPS.length <= 1) return "100%";
+  return `${(activeStep / (STEPS.length - 1)) * 100}%`;
 }
 
 export function ApprovalPanel() {
@@ -69,17 +58,25 @@ export function ApprovalPanel() {
   const [sheet, setSheet] = useState<SheetPayload | null>(null);
   const [events, setEvents] = useState<AuditEvent[]>([]);
   const [role, setRole] = useState("");
+  const [userId, setUserId] = useState("");
   const [comment, setComment] = useState("");
   const [decisionError, setDecisionError] = useState("");
   const [failed, setFailed] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
-  const [deciding, setDeciding] = useState<"approved" | "returned" | "submit" | null>(null);
+  const [sheetKey, setSheetKey] = useState(0);
+  const [deciding, setDeciding] = useState<"approved" | "returned" | "submit" | "comment" | null>(null);
 
   useEffect(() => {
     fetch("/api/auth/session")
       .then((response) => (response.ok ? response.json() : null))
-      .then((payload: { user?: { role?: string } } | null) => setRole(payload?.user?.role ?? ""))
-      .catch(() => setRole(""));
+      .then((payload: { user?: { role?: string; userId?: string } } | null) => {
+        setRole(payload?.user?.role ?? "");
+        setUserId(payload?.user?.userId ?? "");
+      })
+      .catch(() => {
+        setRole("");
+        setUserId("");
+      });
   }, []);
 
   useEffect(() => {
@@ -147,7 +144,6 @@ export function ApprovalPanel() {
     ),
     [activeSheet],
   );
-  const lines = priced.lines.filter((line) => line.item.trim());
   const history = selectedId ? events.filter((event) => event.estimateId === selectedId) : [];
   const step = selected?.workflowStep ?? "created";
   const activeStep = !selectedId
@@ -155,7 +151,7 @@ export function ApprovalPanel() {
     : stage === "approved" || step === "final"
       ? 3
       : stage === "returned"
-        ? 1
+        ? (step === "line_manager" ? 1 : 0)
         : step === "sales_director"
           ? 2
           : step === "line_manager"
@@ -170,19 +166,26 @@ export function ApprovalPanel() {
   const atDirectorStep = step === "sales_director";
   const canSendToDirector = canDecide && !atDirectorStep && role !== "Sales Director";
   const canFinalApprove = canDecide && atDirectorStep && role !== "Line Manager";
+  const isOwner = Boolean(selected && userId && selected.ownerUserId === userId);
   const canSubmit = (
-    role === "Representative"
-    || role === "Line Manager"
-    || role === "Sales Director"
-    || role === "Admin"
-    || role === "Super Admin"
-  ) && (stage === "draft" || stage === "returned");
-  const canEditSheet = Boolean(selectedId) && (
-    stage === "draft"
-    || stage === "returned"
-    || (stage === "in_review" && (role === "Line Manager" || role === "Sales Director" || role === "Admin" || role === "Super Admin"))
+    (stage === "draft" && (role === "Representative" || role === "Line Manager" || role === "Sales Director" || isOrgAdmin(role)))
+    || (stage === "returned" && canResubmitReturnedEstimate(role, step))
   );
+  const canEditSheet = Boolean(selectedId) && stage != null && canEditEstimateSheet(role, stage, isOwner);
   const showRepProgress = Boolean(selected && stage === "in_review" && role === "Representative");
+  const returnTarget = returnTargetLabel(step);
+  const sheetMode = (
+    stage === "in_review"
+    && (role === "Line Manager" || role === "Sales Director" || isOrgAdmin(role))
+  ) || !canSubmit
+    ? "reviewer" as const
+    : "originator" as const;
+
+  function reloadQueue() {
+    setEstimates(null);
+    setLoadAttempt((current) => current + 1);
+    setSheetKey((current) => current + 1);
+  }
 
   async function decide(decision: "approved" | "returned") {
     if (!selectedId || deciding) return;
@@ -201,16 +204,16 @@ export function ApprovalPanel() {
         toast.error(message);
         return;
       }
+      playNotificationSound();
       toast.success(
         decision === "approved"
           ? (canFinalApprove ? "Estimate approved" : "Estimate sent to the next reviewer")
-          : "Returned to LM for correction",
+          : `Returned to ${returnTarget} for correction`,
         { persist: true },
       );
       setComment("");
       router.refresh();
-      setEstimates(null);
-      setLoadAttempt((current) => current + 1);
+      reloadQueue();
     } catch {
       toast.error("Unable to record this decision. Check your connection and try again.");
     } finally {
@@ -231,11 +234,43 @@ export function ApprovalPanel() {
         toast.error(message);
         return;
       }
+      playNotificationSound();
       toast.success("Estimate submitted for review", { persist: true });
       router.refresh();
-      setLoadAttempt((current) => current + 1);
+      reloadQueue();
     } catch {
       toast.error("Unable to submit this estimate. Check your connection and try again.");
+    } finally {
+      setDeciding(null);
+    }
+  }
+
+  async function postComment() {
+    if (!selectedId || deciding || !comment.trim()) {
+      if (!comment.trim()) setDecisionError("Enter a comment before posting.");
+      return;
+    }
+    setDecisionError("");
+    setDeciding("comment");
+    try {
+      const response = await fetch(`/api/estimates/${encodeURIComponent(selectedId)}/comments`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ comment }),
+      });
+      const payload = (await response.json().catch(() => null)) as { error?: string } | null;
+      if (!response.ok) {
+        const message = payload?.error ?? "Unable to post this comment.";
+        setDecisionError(message);
+        toast.error(message);
+        return;
+      }
+      playNotificationSound();
+      toast.success("Comment posted", { persist: true });
+      setComment("");
+      reloadQueue();
+    } catch {
+      toast.error("Unable to post this comment. Check your connection and try again.");
     } finally {
       setDeciding(null);
     }
@@ -299,7 +334,7 @@ export function ApprovalPanel() {
                       <span className={`queue-status is-${estimateStatusTone(estimate.reviewStage)}`}>
                         {estimateStatusLabel(estimate.reviewStage, estimate.workflowStep, role)}
                       </span>
-                      {estimateNeedsYou(estimate, role) ? <span className="needs-you">Needs you</span> : null}
+                      {estimateNeedsYou(estimate, role, userId) ? <span className="needs-you">Needs you</span> : null}
                     </td>
                     <td>{estimate.totalNgn == null ? "—" : formatGrandTotal(estimate.totalNgn)}</td>
                     <td>
@@ -322,180 +357,164 @@ export function ApprovalPanel() {
       <section className="surface-card approvals-card">
         <h2>Estimate workflow · all roles</h2>
         <div className="workflow-track" aria-hidden>
-          <span style={{ width: activeStep < 0 ? "2%" : `${((activeStep + 1) / STEPS.length) * 100}%` }} />
+          <span style={{ width: progressWidth(activeStep) }} />
         </div>
         <ol className="workflow-pills">
           {STEPS.map((label, index) => (
             <li key={label}>
-              <span className={selectedId && index <= activeStep ? "workflow-pill is-current" : selectedId ? "workflow-pill is-waiting" : "workflow-pill"}>
+              <span className={workflowPillClass(index, activeStep, Boolean(selectedId))}>
                 {label}
               </span>
             </li>
           ))}
         </ol>
+        {selected ? (
+          <p className="manager-note">
+            {stage === "approved"
+              ? "All workflow steps are complete."
+              : stage === "returned"
+                ? `Returned to ${step === "line_manager" ? "Line Manager" : "Representative"} — edit the sheet, then send for review again.`
+                : step === "sales_director"
+                  ? "Waiting on Sales Director action. LM and SD can still edit the sheet."
+                  : step === "line_manager"
+                    ? "Waiting on Line Manager action. LM and SD can edit the sheet during review."
+                    : "Estimate created — complete the sheet and send for review."}
+          </p>
+        ) : null}
       </section>
 
       {selected ? <RfqDetailsCard estimate={selected} /> : null}
 
       {selected && stage === "returned" ? (
         <p className="text-error" role="status">
-          This estimate was returned to LM. Correct the sheet, then send it for review again.
+          This estimate was returned to {step === "line_manager" ? "Line Manager" : "Representative"}. Correct the sheet, then send it for review again.
         </p>
       ) : null}
 
-      <div className={selected ? "approval-grid" : undefined}>
-        <section className="surface-card approvals-card">
+      {selectedId ? (
+        <section className="surface-card approvals-card approval-sheet-card">
           <div className="breakdown-head">
             <div>
-              <h2>Cost breakdown · how it was calculated</h2>
-              <p>Line managers and sales directors can edit the full sheet the same way as sales reps.</p>
+              <h2>Cost breakdown · full estimation sheet</h2>
+              <p>Line managers and sales directors can edit every field here or on the estimation page.</p>
             </div>
-            {selectedId && canEditSheet ? (
+            {canEditSheet ? (
               <Link href={`/estimation?estimate=${encodeURIComponent(selectedId)}`} className="add-item-btn">
-                <span aria-hidden>•</span> Edit sheet
+                <span aria-hidden>•</span> Open estimation page
               </Link>
-            ) : (
-              <button type="button" className="add-item-btn" disabled>
-                <span aria-hidden>•</span> Edit sheet
-              </button>
-            )}
+            ) : null}
           </div>
 
-          <div className="table-scroll">
-            <table className="data-table breakdown-table">
-              <thead>
-                <tr>
-                  {["#", "Item", "Source", "Currency", "Qty", "Base", "Freight"].map((heading) => (
-                    <th key={heading} scope="col">{heading}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {selectedId && lines.length > 0 ? (
-                  lines.map((line, index) => (
-                    <tr key={line.id}>
-                      <td>{index + 1}</td>
-                      <td><input className="sheet-input sheet-input-item" value={line.item} readOnly aria-label={`Item ${index + 1}`} /></td>
-                      <td>
-                        <select className="sheet-select" value={line.source} disabled aria-label={`Source ${index + 1}`}>
-                          <option>{line.source}</option>
-                        </select>
-                      </td>
-                      <td>
-                        <select className="sheet-select" value={line.currency} disabled aria-label={`Currency ${index + 1}`}>
-                          <option>{line.currency}</option>
-                        </select>
-                      </td>
-                      <td><input className="sheet-input sheet-input-num" value={fieldValue(line.qty || "0")} readOnly aria-label={`Qty ${index + 1}`} /></td>
-                      <td><input className="sheet-input sheet-input-num" value={fieldValue(line.base || "0")} readOnly aria-label={`Base ${index + 1}`} /></td>
-                      <td><input className="sheet-input sheet-input-num" value={line.source === "Local" ? "0" : fieldValue(line.freight || "0")} readOnly aria-label={`Freight ${index + 1}`} /></td>
-                    </tr>
-                  ))
-                ) : (
-                  <tr>
-                    <td className="table-empty" colSpan={7}>
-                      {selectedId ? "No items on this sheet yet." : "Open an estimate to see the quote-analysis breakdown."}
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-          {selectedId && priced.itemCount > 0 ? (
+          <EstimationSheet
+            key={`${selectedId}-${sheetKey}`}
+            estimateId={selectedId}
+            mode={sheetMode}
+            canEditRates={canManageExchangeRates(role)}
+            editable={canEditSheet}
+            embedded
+            onSaved={reloadQueue}
+          />
+
+          {priced.itemCount > 0 ? (
             <div className="breakdown-grand">
-              <span>Grand total (NGN)</span>
+              <span>Queue total (NGN)</span>
               <strong>{formatGrandTotal(priced.grandTotalNgn)}</strong>
             </div>
           ) : null}
         </section>
+      ) : (
+        <section className="surface-card approvals-card">
+          <h2>Cost breakdown · full estimation sheet</h2>
+          <p className="manager-note">Open an estimate to see the full sheet.</p>
+        </section>
+      )}
 
-        {selected ? (
-          <section className="surface-card approvals-card decision-card">
-            {showRepProgress ? (
-              <>
-                <h2>Review progress</h2>
-                <ol className="progress-list">
-                  <li>
-                    <span className="progress-index is-done">1</span>
-                    <div>
-                      <p className="progress-name is-submitted">Submitted</p>
-                      <p className="progress-detail">Estimate sent for review</p>
-                    </div>
-                  </li>
-                  <li>
-                    <span className={`progress-index ${step === "sales_director" ? "is-done" : "is-current"}`}>2</span>
-                    <div>
-                      <p className="progress-name is-pending">Pending review</p>
-                      <p className="progress-detail">
-                        {step === "sales_director" ? "Awaiting Sales Director decision" : "Awaiting an approval decision"}
-                      </p>
-                    </div>
-                  </li>
-                  <li>
-                    <span className="progress-index">3</span>
-                    <div>
-                      <p className="progress-name is-waiting">Decision</p>
-                      <p className="progress-detail">Approval or changes requested</p>
-                    </div>
-                  </li>
-                </ol>
-                <p className="progress-detail">The estimate will be locked once it is approved.</p>
-                <div className="decision-stack">
-                  <Link href={`/estimation?estimate=${encodeURIComponent(selected.id)}`} className="queue-action decision-btn">
-                    Back to estimation sheet
+      {selected ? (
+        <section className="surface-card approvals-card decision-card">
+          {showRepProgress ? (
+            <>
+              <h2>Review progress</h2>
+              <ol className="progress-list">
+                <li>
+                  <span className="progress-index is-done">1</span>
+                  <div>
+                    <p className="progress-name is-submitted">Submitted</p>
+                    <p className="progress-detail">Estimate sent for review</p>
+                  </div>
+                </li>
+                <li>
+                  <span className={`progress-index ${step === "sales_director" ? "is-done" : "is-current"}`}>2</span>
+                  <div>
+                    <p className="progress-name is-pending">Pending review</p>
+                    <p className="progress-detail">
+                      {step === "sales_director" ? "Awaiting Sales Director decision" : "Awaiting Line Manager decision"}
+                    </p>
+                  </div>
+                </li>
+                <li>
+                  <span className="progress-index">3</span>
+                  <div>
+                    <p className="progress-name is-waiting">Decision</p>
+                    <p className="progress-detail">Approval or changes requested</p>
+                  </div>
+                </li>
+              </ol>
+              <p className="progress-detail">The estimate will be locked once it is approved.</p>
+              <div className="decision-stack">
+                <Link href={`/estimation?estimate=${encodeURIComponent(selected.id)}`} className="queue-action decision-btn">
+                  Back to estimation sheet
+                </Link>
+              </div>
+            </>
+          ) : (
+            <>
+              <h2>Your decision</h2>
+              <label className="field-label" htmlFor="decision-comment">Comment</label>
+              <textarea id="decision-comment" className="field-input decision-comment" rows={4} value={comment} onChange={(event) => setComment(event.target.value)} />
+              {decisionError ? <p className="text-error" role="alert">{decisionError}</p> : null}
+              <div className="decision-stack">
+                {canEditSheet ? (
+                  <Link href={`/estimation?estimate=${encodeURIComponent(selected.id)}`} className="add-item-btn decision-btn">
+                    Edit estimation sheet
                   </Link>
-                  <button type="button" className="add-item-btn decision-btn" onClick={() => router.push(`/approval?estimate=${encodeURIComponent(selected.id)}`)}>
-                    View submitted estimate
+                ) : null}
+                {canSubmit ? (
+                  <button type="button" className="add-item-btn decision-btn" disabled={deciding !== null} onClick={() => void submitForReview()}>
+                    {deciding === "submit" ? "Sending…" : "Send for review"}
                   </button>
-                </div>
-              </>
-            ) : (
-              <>
-                <h2>Your decision</h2>
-                <label className="field-label" htmlFor="decision-comment">Comment</label>
-                <textarea id="decision-comment" className="field-input decision-comment" rows={4} value={comment} onChange={(event) => setComment(event.target.value)} />
-                {decisionError ? <p className="text-error" role="alert">{decisionError}</p> : null}
-                <div className="decision-stack">
-                  {canSubmit ? (
-                    <button type="button" className="add-item-btn decision-btn" disabled={deciding !== null} onClick={() => void submitForReview()}>
-                      {deciding === "submit" ? "Sending…" : "Send for review"}
-                    </button>
-                  ) : null}
-                  {canSubmit ? (
-                    <Link href={`/estimation?estimate=${encodeURIComponent(selected.id)}`} className="queue-action decision-btn">
-                      Correct estimation sheet
-                    </Link>
-                  ) : null}
-                  {canFinalApprove ? (
-                    <button type="button" className="add-item-btn decision-btn" disabled={deciding !== null} onClick={() => decide("approved")}>
-                      {deciding === "approved" ? "Approving…" : "Final Approval"}
-                    </button>
-                  ) : null}
-                  {canSendToDirector ? (
-                    <button type="button" className="add-item-btn decision-btn" disabled={deciding !== null} onClick={() => decide("approved")}>
-                      {deciding === "approved" ? "Approving…" : "Approve (Send to Sales Director)"}
-                    </button>
-                  ) : null}
-                  {canDecide ? (
-                    <button type="button" className="queue-action decision-btn" disabled={deciding !== null} onClick={() => decide("returned")}>
-                      {deciding === "returned" ? "Returning…" : "Return for Correction"}
-                    </button>
-                  ) : null}
-                  {canDecide ? (
-                    <button type="button" className="queue-action decision-btn is-reject" disabled={deciding !== null} onClick={() => decide("returned")}>
-                      Reject
-                    </button>
-                  ) : null}
-                  <button type="button" className="queue-action decision-btn" onClick={() => router.push("/approval")}>Close RFQ</button>
-                  {stage === "approved" ? (
-                    <Link href="/reports" className="add-item-btn decision-btn">Create & Send Quotation to Client</Link>
-                  ) : null}
-                </div>
-              </>
-            )}
-          </section>
-        ) : null}
-      </div>
+                ) : null}
+                {canFinalApprove ? (
+                  <button type="button" className="add-item-btn decision-btn" disabled={deciding !== null} onClick={() => decide("approved")}>
+                    {deciding === "approved" ? "Approving…" : "Final Approval"}
+                  </button>
+                ) : null}
+                {canSendToDirector ? (
+                  <button type="button" className="add-item-btn decision-btn" disabled={deciding !== null} onClick={() => decide("approved")}>
+                    {deciding === "approved" ? "Approving…" : "Approve (Send to Sales Director)"}
+                  </button>
+                ) : null}
+                {canDecide ? (
+                  <button type="button" className="queue-action decision-btn" disabled={deciding !== null} onClick={() => decide("returned")}>
+                    {deciding === "returned" ? "Returning…" : `Return to ${returnTarget}`}
+                  </button>
+                ) : null}
+                {canDecide ? (
+                  <button type="button" className="queue-action decision-btn is-reject" disabled={deciding !== null} onClick={() => decide("returned")}>
+                    Reject
+                  </button>
+                ) : null}
+                <button type="button" className="queue-action decision-btn" disabled={deciding !== null || !comment.trim()} onClick={() => void postComment()}>
+                  {deciding === "comment" ? "Posting…" : "Post comment only"}
+                </button>
+                <button type="button" className="queue-action decision-btn" onClick={() => router.push("/approval")}>Close RFQ</button>
+                {stage === "approved" ? (
+                  <Link href="/reports" className="add-item-btn decision-btn">Create & Send Quotation to Client</Link>
+                ) : null}
+              </div>
+            </>
+          )}
+        </section>
+      ) : null}
 
       <section className="surface-card approvals-card">
         <h2 className="history-title">History</h2>
@@ -503,17 +522,23 @@ export function ApprovalPanel() {
           <p className="history-empty">No history yet</p>
         ) : (
           <ul className="history-list">
-            {history.map((event) => (
-              <li key={event.id}>
-                <span>{historyStamp(event.at)}</span>
-                <span aria-hidden> · </span>
-                <strong>{event.actor}</strong>
-                <span aria-hidden> · </span>
-                <strong>{event.estimateId}</strong>
-                <span aria-hidden> · </span>
-                <span>{historyAction(event)}</span>
-              </li>
-            ))}
+            {history.map((event) => {
+              const note = auditComment(event);
+              return (
+                <li key={event.id} className={note ? "has-comment" : undefined}>
+                  <div>
+                    <span>{auditStamp(event.at)}</span>
+                    <span aria-hidden> · </span>
+                    <strong>{event.actor}</strong>
+                    <span aria-hidden> · </span>
+                    <strong>{event.estimateId}</strong>
+                    <span aria-hidden> · </span>
+                    <span>{auditActionLabel(event)}</span>
+                  </div>
+                  {note ? <p className="history-comment">{note}</p> : null}
+                </li>
+              );
+            })}
           </ul>
         )}
       </section>

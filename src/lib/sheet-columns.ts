@@ -8,6 +8,7 @@ export const SHEET_TABS: { source: SourceMode; label: string }[] = [
 
 export type SheetColId =
   | "sn"
+  | "source"
   | "currency"
   | "item"
   | "qty"
@@ -33,7 +34,7 @@ export type SheetColId =
   | "exRate"
   | "subNgn";
 
-/** Columns at or after the FX subtotal — hidden when a client preferred currency is selected. */
+/** Columns at or after the FX subtotal — hidden when a non-NGN preferred currency is selected. */
 export const COLUMNS_AFTER_FX: SheetColId[] = [
   "exRate",
   "totalNgn",
@@ -43,8 +44,19 @@ export const COLUMNS_AFTER_FX: SheetColId[] = [
   "grand",
 ];
 
+function withSourceColumn(columns: { id: SheetColId; label: string }[]) {
+  const withoutSource = columns.filter((column) => column.id !== "source");
+  const snIndex = withoutSource.findIndex((column) => column.id === "sn");
+  if (snIndex === -1) return [{ id: "source" as const, label: "Source" }, ...withoutSource];
+  return [
+    ...withoutSource.slice(0, snIndex + 1),
+    { id: "source" as const, label: "Source" },
+    ...withoutSource.slice(snIndex + 1),
+  ];
+}
+
 export const SHEET_COLUMNS: Record<SourceMode, { id: SheetColId; label: string }[]> = {
-  Local: [
+  Local: withSourceColumn([
     { id: "sn", label: "S/N" },
     { id: "currency", label: "Currency" },
     { id: "item", label: "Item description" },
@@ -60,8 +72,8 @@ export const SHEET_COLUMNS: Record<SourceMode, { id: SheetColId; label: string }
     { id: "installation", label: "Installation" },
     { id: "qty", label: "Qty" },
     { id: "grand", label: "Grand total (NGN)" },
-  ],
-  Air: [
+  ]),
+  Air: withSourceColumn([
     { id: "sn", label: "S/N" },
     { id: "currency", label: "Currency" },
     { id: "item", label: "Item description" },
@@ -83,8 +95,8 @@ export const SHEET_COLUMNS: Record<SourceMode, { id: SheetColId; label: string }
     { id: "commission", label: "Sales rep commission" },
     { id: "qty", label: "Qty" },
     { id: "grand", label: "Grand total (NGN)" },
-  ],
-  Sea: [
+  ]),
+  Sea: withSourceColumn([
     { id: "sn", label: "S/N" },
     { id: "currency", label: "Currency" },
     { id: "item", label: "Item description" },
@@ -109,11 +121,12 @@ export const SHEET_COLUMNS: Record<SourceMode, { id: SheetColId; label: string }
     { id: "installation", label: "Installation" },
     { id: "commission", label: "Sales rep commission" },
     { id: "grand", label: "Grand total (NGN)" },
-  ],
+  ]),
 };
 
 export const UNIFIED_COLUMNS: { id: SheetColId; label: string; activeFor: SourceMode[] }[] = [
   { id: "sn", label: "S/N", activeFor: ["Local", "Air", "Sea"] },
+  { id: "source", label: "Source", activeFor: ["Local", "Air", "Sea"] },
   { id: "currency", label: "Currency", activeFor: ["Local", "Air", "Sea"] },
   { id: "item", label: "Item description", activeFor: ["Local", "Air", "Sea"] },
   { id: "qty", label: "Qty", activeFor: ["Local", "Air", "Sea"] },
@@ -146,7 +159,8 @@ export function columnActive(id: SheetColId, source: SourceMode) {
 }
 
 export function visibleSheetColumns(preferredCurrency?: string | null) {
-  if (!preferredCurrency) return UNIFIED_COLUMNS;
+  // NGN (or no preference) keeps the full default sheet; other currencies hide post-FX columns.
+  if (!preferredCurrency || preferredCurrency === "NGN") return UNIFIED_COLUMNS;
   return UNIFIED_COLUMNS.filter((column) => !COLUMNS_AFTER_FX.includes(column.id));
 }
 
