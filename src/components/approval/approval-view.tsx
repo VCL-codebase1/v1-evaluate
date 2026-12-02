@@ -44,10 +44,10 @@ function workflowPillClass(index: number, activeStep: number, selected: boolean)
   return "workflow-pill is-waiting";
 }
 
+/** Fill through the current step column so the bar lines up with the 4 equal pills. */
 function progressWidth(activeStep: number) {
-  if (activeStep < 0) return "2%";
-  if (STEPS.length <= 1) return "100%";
-  return `${(activeStep / (STEPS.length - 1)) * 100}%`;
+  if (activeStep < 0) return "0%";
+  return `${((activeStep + 1) / STEPS.length) * 100}%`;
 }
 
 export function ApprovalPanel() {
@@ -356,18 +356,20 @@ export function ApprovalPanel() {
 
       <section className="surface-card approvals-card">
         <h2>Estimate workflow · all roles</h2>
-        <div className="workflow-track" aria-hidden>
-          <span style={{ width: progressWidth(activeStep) }} />
+        <div className="workflow-progress">
+          <div className="workflow-track" aria-hidden>
+            <span style={{ width: progressWidth(activeStep) }} />
+          </div>
+          <ol className="workflow-pills">
+            {STEPS.map((label, index) => (
+              <li key={label}>
+                <span className={workflowPillClass(index, activeStep, Boolean(selectedId))}>
+                  {label}
+                </span>
+              </li>
+            ))}
+          </ol>
         </div>
-        <ol className="workflow-pills">
-          {STEPS.map((label, index) => (
-            <li key={label}>
-              <span className={workflowPillClass(index, activeStep, Boolean(selectedId))}>
-                {label}
-              </span>
-            </li>
-          ))}
-        </ol>
         {selected ? (
           <p className="manager-note">
             {stage === "approved"
