@@ -7,7 +7,7 @@ import { DEFAULT_RATES } from "@/lib/estimation";
 import { ensureDb } from "@/lib/db/schema";
 import { sql } from "@/lib/db/client";
 import { isDeliveryZone } from "@/lib/delivery-zones";
-import { submitReviewStage, submitWorkflowStep } from "@/lib/auth/roles";
+import { returnTargetLabel, returnWorkflowStep, submitReviewStage, submitWorkflowStep } from "@/lib/auth/roles";
 import type {
   AuditEvent,
   DashboardSummary,
@@ -581,8 +581,10 @@ export async function decideSheet(
     }
     const isFinalApproval = decision === "approved" && workflowStep === "sales_director";
     const nextStage: ReviewStage = decision === "returned" ? "returned" : isFinalApproval ? "approved" : "in_review";
-    // Returned estimates go back to LM (not the sales rep) for correction.
-    const nextWorkflowStep = decision === "returned" ? "line_manager" : isFinalApproval ? "final" : "sales_director";
+    // Reverse hierarchy: SD → LM → Rep.
+    const nextWorkflowStep = decision === "returned"
+      ? returnWorkflowStep(workflowStep)
+      : isFinalApproval ? "final" : "sales_director";
     const { rates: organizationRates } = await getExchangeRateSettings(organizationId, db);
     const rates = current.rateSnapshot ?? organizationRates;
     const summary = quoteSummary(current.lines, rates, effectiveRules);
@@ -597,9 +599,10 @@ export async function decideSheet(
       where id = ${id} and organization_id = ${organizationId}
     `;
     const note = text(comment);
+    const returnedTo = returnTargetLabel(workflowStep);
     const decisionDetail = decision === "approved"
       ? isFinalApproval ? "Finally approved by Sales Director" : "Approved by Line Manager; sent to Sales Director"
-      : `Returned by ${actorRole}`;
+      : `Returned to ${returnedTo}`;
     const actorLabel = `${actor} (${actorRole})`;
     await recordAudit({
       organizationId,

@@ -32,7 +32,11 @@ function involvedRoles(kind: NotifyKind, nextStep?: string) {
   }
   if (kind === "advanced") return ["Sales Director", "Admin", "Super Admin"];
   if (kind === "approved") return ["Representative", "Line Manager", "Admin", "Super Admin"];
-  if (kind === "returned" || kind === "rejected") return ["Representative", "Line Manager", "Admin", "Super Admin"];
+  if (kind === "returned" || kind === "rejected") {
+    return nextStep === "line_manager"
+      ? ["Line Manager", "Admin", "Super Admin"]
+      : ["Representative", "Admin", "Super Admin"];
+  }
   // comment: everyone in the approval chain
   return ["Representative", "Line Manager", "Sales Director", "Admin", "Super Admin"];
 }

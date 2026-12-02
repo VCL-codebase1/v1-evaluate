@@ -8,6 +8,8 @@ function cellValue(col: SheetColId, line: QuoteLine) {
   switch (col) {
     case "sn":
       return null;
+    case "source":
+      return line.source === "Sea" ? "Freight" : line.source;
     case "currency":
       return line.currency;
     case "item":

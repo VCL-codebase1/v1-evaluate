@@ -6,7 +6,12 @@ export function auditActionLabel(event: AuditEvent) {
   if (event.action === "sheet.submitted") return "Submitted for review";
   if (event.action === "sheet.advanced") return "Approved by Line Manager; sent to Sales Director";
   if (event.action === "sheet.approved") return "Finally approved by Sales Director";
-  if (event.action === "sheet.returned") return "Returned to LM for correction";
+  if (event.action === "sheet.returned") {
+    const detail = event.detail.toLowerCase();
+    if (detail.includes("representative")) return "Returned to Representative";
+    if (detail.includes("line manager")) return "Returned to Line Manager";
+    return "Returned for correction";
+  }
   if (event.action === "sheet.comment") return "Comment added";
   return event.detail?.split(":")[0]?.trim() || event.action || "Updated";
 }

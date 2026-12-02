@@ -33,6 +33,7 @@ async function DashboardSession() {
   return (
     <DashboardView
       role={session.role}
+      userId={session.userId}
       summary={computeDashboardSummary(estimates)}
       estimates={estimates}
     />

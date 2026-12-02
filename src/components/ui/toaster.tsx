@@ -2,8 +2,8 @@
 
 import { useEffect } from "react";
 import {
+  clearPersistedToast,
   readPersistedToasts,
-  setToastPainter,
   type ToastItem,
   type ToastKind,
 } from "@/lib/toast";
@@ -74,7 +74,9 @@ export function Toaster() {
 
     function onToast(event: Event) {
       const item = (event as CustomEvent<ToastItem>).detail;
-      if (item?.message && host instanceof HTMLElement) showToast(host, item);
+      if (!item?.message || !(host instanceof HTMLElement)) return;
+      showToast(host, item);
+      clearPersistedToast(item.id);
     }
 
     function onDismiss(event: Event) {
@@ -83,16 +85,12 @@ export function Toaster() {
       host.querySelector(`[data-toast-id="${id}"]`)?.remove();
     }
 
-    setToastPainter((item) => showToast(host, item));
     window.addEventListener("v11:toast", onToast);
-    document.addEventListener("v11:toast", onToast);
     window.addEventListener("v11:toast-dismiss", onDismiss);
     for (const item of readPersistedToasts()) showToast(host, item);
 
     return () => {
-      setToastPainter(null);
       window.removeEventListener("v11:toast", onToast);
-      document.removeEventListener("v11:toast", onToast);
       window.removeEventListener("v11:toast-dismiss", onDismiss);
     };
   }, []);

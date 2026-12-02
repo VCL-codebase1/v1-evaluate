@@ -13,10 +13,12 @@ export const metadata: Metadata = { title: "RFQs and tenders" };
 function RfqsView({
   estimates,
   role,
+  userId,
   canCreate,
 }: {
   estimates: EstimateRecord[];
   role?: string;
+  userId?: string;
   canCreate?: boolean;
 }) {
   return (
@@ -29,6 +31,7 @@ function RfqsView({
         <QuotationTable
           estimates={estimates}
           role={role}
+          userId={userId}
           viewHref={(estimate) => `/estimation?estimate=${encodeURIComponent(estimate.id)}`}
         />
       </section>
@@ -44,6 +47,7 @@ async function RfqsSession() {
     <RfqsView
       estimates={estimates}
       role={session.role}
+      userId={session.userId}
       canCreate={canSubmitEstimate(session.role)}
     />
   );

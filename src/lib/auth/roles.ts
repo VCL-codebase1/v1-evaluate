@@ -44,6 +44,19 @@ export function submitReviewStage(role: string): "in_review" | "approved" {
 
 export type WorkflowStep = "created" | "line_manager" | "sales_director" | "final";
 
+/**
+ * Reverse hierarchy on return/reject:
+ * Sales Director → Line Manager → Representative.
+ */
+export function returnWorkflowStep(currentStep: string): WorkflowStep {
+  if (currentStep === "sales_director" || currentStep === "final") return "line_manager";
+  return "created";
+}
+
+export function returnTargetLabel(currentStep: string) {
+  return returnWorkflowStep(currentStep) === "line_manager" ? "Line Manager" : "Representative";
+}
+
 /** Who may act while an estimate sits on this workflow step. */
 export function roleForWorkflowStep(step: WorkflowStep): Role {
   if (step === "line_manager") return "Line Manager";

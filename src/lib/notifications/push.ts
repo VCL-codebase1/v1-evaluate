@@ -1,4 +1,4 @@
-import webpush from "web-push";
+import { sendNotification, setVapidDetails } from "web-push";
 import { randomUUID } from "crypto";
 import { ensureDb } from "@/lib/db/schema";
 import { sql } from "@/lib/db/client";
@@ -31,7 +31,7 @@ export function getVapidPublicKey() {
 
 function configureWebPush() {
   if (!pushConfigured()) return false;
-  webpush.setVapidDetails(vapidSubject(), vapidPublic(), vapidPrivate());
+  setVapidDetails(vapidSubject(), vapidPublic(), vapidPrivate());
   return true;
 }
 
@@ -88,7 +88,7 @@ export async function sendPushToUsers(
   let sent = 0;
   await Promise.all(rows.map(async (row) => {
     try {
-      await webpush.sendNotification(
+      await sendNotification(
         {
           endpoint: String(row.endpoint),
           keys: { p256dh: String(row.p256dh), auth: String(row.auth) },

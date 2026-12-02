@@ -1,13 +1,22 @@
 import type { EstimateRecord, ReviewStage } from "@/lib/types";
-import { isOrgAdmin } from "@/lib/auth/roles";
+import { isOrgAdmin, roleForWorkflowStep, type WorkflowStep } from "@/lib/auth/roles";
+
+function asWorkflowStep(step?: string): WorkflowStep {
+  if (step === "line_manager" || step === "sales_director" || step === "final" || step === "created") {
+    return step;
+  }
+  return "created";
+}
 
 export function estimateStatusLabel(stage: ReviewStage, step?: string, role?: string) {
   if (stage === "approved") return "Finally Approved";
-  if (stage === "returned") return "LM";
+  if (stage === "returned") return "Returned";
   if (stage === "in_review" && step === "sales_director") {
-    return role === "Sales Director" ? "Under your Final Review" : "Under Sales Director Review";
+    return role === "Sales Director" ? "Under your Final Review" : "Pending";
   }
-  if (stage === "in_review") return "Under Line Manager Review";
+  if (stage === "in_review") {
+    return role === "Line Manager" ? "Under your Review" : "Pending";
+  }
   return "Draft";
 }
 
@@ -18,9 +27,16 @@ export function estimateStatusTone(stage: ReviewStage) {
   return "draft";
 }
 
-export function estimateNeedsYou(estimate: EstimateRecord, role: string) {
+export function estimateNeedsYou(estimate: EstimateRecord, role: string, userId?: string) {
   if (estimate.reviewStage === "returned") {
-    return role === "Line Manager" || isOrgAdmin(role);
+    const assignee = roleForWorkflowStep(asWorkflowStep(estimate.workflowStep));
+    if (isOrgAdmin(role)) return true;
+    if (role !== assignee) return false;
+    // Returned to the originating rep — only that owner should see Needs you.
+    if (assignee === "Representative" && userId) {
+      return estimate.ownerUserId === userId;
+    }
+    return true;
   }
   if (estimate.reviewStage !== "in_review") return false;
   if (role === "Line Manager") {
@@ -45,6 +61,13 @@ export function canEditEstimateSheet(role: string, reviewStage: ReviewStage, isO
   if (reviewStage === "in_review") {
     return role === "Line Manager" || role === "Sales Director" || isOrgAdmin(role);
   }
-  // draft / returned
+  // draft / returned — owner and reviewers can correct the sheet
   return isOwner || role === "Line Manager" || role === "Sales Director" || isOrgAdmin(role);
+}
+
+/** Who may resubmit after a return, based on reverse hierarchy. */
+export function canResubmitReturnedEstimate(role: string, workflowStep?: string) {
+  if (isOrgAdmin(role)) return true;
+  const assignee = roleForWorkflowStep(asWorkflowStep(workflowStep));
+  return role === assignee;
 }

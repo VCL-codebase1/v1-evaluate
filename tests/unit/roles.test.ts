@@ -1,4 +1,18 @@
-import { canActOnWorkflowStep, canDecideEstimate, canManageExchangeRates, canManageUsers, canSubmitEstimate } from "../../src/lib/auth/roles";
+import {
+  canActOnWorkflowStep,
+  canDecideEstimate,
+  canManageExchangeRates,
+  canManageUsers,
+  canSubmitEstimate,
+  returnTargetLabel,
+  returnWorkflowStep,
+} from "../../src/lib/auth/roles";
+import {
+  canResubmitReturnedEstimate,
+  estimateNeedsYou,
+  estimateStatusLabel,
+} from "../../src/lib/estimate-status";
+import type { EstimateRecord } from "../../src/lib/types";
 
 describe("organization roles", () => {
   it("lets a representative submit and blocks them from deciding", () => {
@@ -29,5 +43,41 @@ describe("organization roles", () => {
     expect(canManageExchangeRates("Representative")).toBe(true);
     expect(canManageExchangeRates("Line Manager")).toBe(true);
     expect(canManageExchangeRates("Sales Director")).toBe(true);
+  });
+
+  it("returns estimates one step back in the hierarchy", () => {
+    expect(returnWorkflowStep("line_manager")).toBe("created");
+    expect(returnTargetLabel("line_manager")).toBe("Representative");
+    expect(returnWorkflowStep("sales_director")).toBe("line_manager");
+    expect(returnTargetLabel("sales_director")).toBe("Line Manager");
+  });
+});
+
+describe("estimate status after return", () => {
+  const base = {
+    id: "EST-1",
+    title: "Pump",
+    clientName: "Acme",
+    originator: "Alex",
+    ownerUserId: "rep-1",
+    organizationId: "org-1",
+    status: "rejected",
+    totalNgn: 100,
+    qref: "",
+    version: "v1",
+  } as unknown as EstimateRecord;
+
+  it("shows Returned and Needs you only for the assignee", () => {
+    const returnedToRep = { ...base, reviewStage: "returned" as const, workflowStep: "created" };
+    expect(estimateStatusLabel(returnedToRep.reviewStage)).toBe("Returned");
+    expect(estimateNeedsYou(returnedToRep, "Line Manager")).toBe(false);
+    expect(estimateNeedsYou(returnedToRep, "Representative")).toBe(true);
+    expect(canResubmitReturnedEstimate("Representative", "created")).toBe(true);
+    expect(canResubmitReturnedEstimate("Line Manager", "created")).toBe(false);
+
+    const returnedToLm = { ...base, reviewStage: "returned" as const, workflowStep: "line_manager" };
+    expect(estimateNeedsYou(returnedToLm, "Sales Director")).toBe(false);
+    expect(estimateNeedsYou(returnedToLm, "Line Manager")).toBe(true);
+    expect(canResubmitReturnedEstimate("Line Manager", "line_manager")).toBe(true);
   });
 });
