@@ -535,7 +535,7 @@ export function EstimationSheet({
       ) : null}
       {showPreferredGrandTotal ? (
         <p className="manager-note">
-          Showing costs through Sub-total (FX). A preferred-currency grand total is shown below in addition to NGN.
+          Grand total (NGN) stays on the sheet. A preferred-currency grand total is shown below as an extra total.
         </p>
       ) : null}
 

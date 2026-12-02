@@ -34,14 +34,16 @@ export type SheetColId =
   | "exRate"
   | "subNgn";
 
-/** Columns at or after the FX subtotal — hidden when a non-NGN preferred currency is selected. */
+/**
+ * Columns after Sub-total (FX) that are hidden when a non-NGN preferred currency is selected.
+ * Grand total (NGN) stays visible so the sheet always shows the same grand total as default.
+ */
 export const COLUMNS_AFTER_FX: SheetColId[] = [
   "exRate",
   "totalNgn",
   "subNgn",
   "installation",
   "commission",
-  "grand",
 ];
 
 function withSourceColumn(columns: { id: SheetColId; label: string }[]) {
@@ -159,7 +161,8 @@ export function columnActive(id: SheetColId, source: SourceMode) {
 }
 
 export function visibleSheetColumns(preferredCurrency?: string | null) {
-  // NGN (or no preference) keeps the full default sheet; other currencies hide post-FX columns.
+  // NGN (or no preference) keeps the full default sheet.
+  // Other currencies hide intermediate post-FX columns but keep Grand total (NGN).
   if (!preferredCurrency || preferredCurrency === "NGN") return UNIFIED_COLUMNS;
   return UNIFIED_COLUMNS.filter((column) => !COLUMNS_AFTER_FX.includes(column.id));
 }
