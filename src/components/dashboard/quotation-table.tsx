@@ -27,6 +27,9 @@ function defaultHref(estimate: EstimateRecord, review: boolean) {
   if (estimate.reviewStage === "draft" || estimate.reviewStage === "returned") {
     return `/estimation?estimate=${encodeURIComponent(estimate.id)}`;
   }
+  if (estimate.reviewStage === "rejected") {
+    return `/approval?estimate=${encodeURIComponent(estimate.id)}`;
+  }
   return `/approval?estimate=${encodeURIComponent(estimate.id)}`;
 }
 

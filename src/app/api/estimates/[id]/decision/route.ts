@@ -15,9 +15,12 @@ export async function POST(request: Request, context: Context) {
   }
 
   const { id } = await context.params;
-  const body = (await request.json().catch(() => null)) as { decision?: "approved" | "returned"; comment?: string } | null;
-  if (body?.decision !== "approved" && body?.decision !== "returned") {
-    return NextResponse.json({ error: "Choose approved or returned." }, { status: 400 });
+  const body = (await request.json().catch(() => null)) as {
+    decision?: "approved" | "returned" | "rejected";
+    comment?: string;
+  } | null;
+  if (body?.decision !== "approved" && body?.decision !== "returned" && body?.decision !== "rejected") {
+    return NextResponse.json({ error: "Choose approved, returned, or rejected." }, { status: 400 });
   }
 
   const result = await decideSheet(
@@ -29,7 +32,11 @@ export async function POST(request: Request, context: Context) {
     typeof body.comment === "string" ? body.comment : "",
   );
   if ("error" in result) {
-    const status = result.error === "Estimate not found." ? 404 : 409;
+    const status = result.error === "Estimate not found."
+      ? 404
+      : "validation" in result
+        ? 400
+        : 409;
     return NextResponse.json({ error: result.error }, { status });
   }
   log.info("estimate.decision", { estimateId: id, decision: body.decision, by: auth.session.email, role: auth.session.role });

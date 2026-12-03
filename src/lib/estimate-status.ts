@@ -10,6 +10,7 @@ function asWorkflowStep(step?: string): WorkflowStep {
 
 export function estimateStatusLabel(stage: ReviewStage, step?: string, role?: string) {
   if (stage === "approved") return "Finally Approved";
+  if (stage === "rejected") return "Rejected";
   if (stage === "returned") return "Returned";
   if (stage === "in_review" && step === "sales_director") {
     return role === "Sales Director" ? "Under your Final Review" : "Pending";
@@ -22,12 +23,13 @@ export function estimateStatusLabel(stage: ReviewStage, step?: string, role?: st
 
 export function estimateStatusTone(stage: ReviewStage) {
   if (stage === "approved") return "approved";
-  if (stage === "returned") return "returned";
+  if (stage === "rejected" || stage === "returned") return "returned";
   if (stage === "in_review") return "review";
   return "draft";
 }
 
 export function estimateNeedsYou(estimate: EstimateRecord, role: string, userId?: string) {
+  if (estimate.reviewStage === "rejected" || estimate.reviewStage === "approved") return false;
   if (estimate.reviewStage === "returned") {
     const assignee = roleForWorkflowStep(asWorkflowStep(estimate.workflowStep));
     if (isOrgAdmin(role)) return true;
@@ -57,7 +59,7 @@ export function filterEstimatesForRole(estimates: EstimateRecord[], role: string
 }
 
 export function canEditEstimateSheet(role: string, reviewStage: ReviewStage, isOwner: boolean) {
-  if (reviewStage === "approved") return false;
+  if (reviewStage === "approved" || reviewStage === "rejected") return false;
   if (reviewStage === "in_review") {
     return role === "Line Manager" || role === "Sales Director" || isOrgAdmin(role);
   }

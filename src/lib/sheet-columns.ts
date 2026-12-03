@@ -1,4 +1,4 @@
-import type { SourceMode } from "@/lib/types";
+import type { SheetCurrency, SourceMode } from "@/lib/types";
 
 export const SHEET_TABS: { source: SourceMode; label: string }[] = [
   { source: "Local", label: "Local" },
@@ -34,18 +34,6 @@ export type SheetColId =
   | "exRate"
   | "subNgn";
 
-/**
- * Columns after Sub-total (FX) that are hidden when a non-NGN preferred currency is selected.
- * Grand total (NGN) stays visible so the sheet always shows the same grand total as default.
- */
-export const COLUMNS_AFTER_FX: SheetColId[] = [
-  "exRate",
-  "totalNgn",
-  "subNgn",
-  "installation",
-  "commission",
-];
-
 function withSourceColumn(columns: { id: SheetColId; label: string }[]) {
   const withoutSource = columns.filter((column) => column.id !== "source");
   const snIndex = withoutSource.findIndex((column) => column.id === "sn");
@@ -57,8 +45,22 @@ function withSourceColumn(columns: { id: SheetColId; label: string }[]) {
   ];
 }
 
+/** Place Qty immediately after Sub-total (NGN/Total), else after Sub-total (FX). */
+function withQtyAfterSubtotal(columns: { id: SheetColId; label: string }[]) {
+  const withoutQty = columns.filter((column) => column.id !== "qty");
+  const anchor = (["subNgn", "totalNgn", "subFx"] as const)
+    .map((id) => withoutQty.findIndex((column) => column.id === id))
+    .find((index) => index !== -1);
+  const insertAt = anchor == null ? withoutQty.length : anchor + 1;
+  return [
+    ...withoutQty.slice(0, insertAt),
+    { id: "qty" as const, label: "Qty" },
+    ...withoutQty.slice(insertAt),
+  ];
+}
+
 export const SHEET_COLUMNS: Record<SourceMode, { id: SheetColId; label: string }[]> = {
-  Local: withSourceColumn([
+  Local: withQtyAfterSubtotal(withSourceColumn([
     { id: "sn", label: "S/N" },
     { id: "currency", label: "Currency" },
     { id: "item", label: "Item description" },
@@ -66,16 +68,15 @@ export const SHEET_COLUMNS: Record<SourceMode, { id: SheetColId; label: string }
     { id: "other", label: "Other charges" },
     { id: "bank1", label: "Bank 1" },
     { id: "delivery", label: "Delivery" },
-    { id: "markup", label: "Markup" },
+    { id: "markup", label: "Markup %" },
     { id: "subFx", label: "Sub-total (FX)" },
     { id: "exRate", label: "Ex-rate" },
     { id: "totalNgn", label: "Total (NGN)" },
     { id: "commission", label: "Sales rep commission" },
     { id: "installation", label: "Installation" },
-    { id: "qty", label: "Qty" },
     { id: "grand", label: "Grand total (NGN)" },
-  ]),
-  Air: withSourceColumn([
+  ])),
+  Air: withQtyAfterSubtotal(withSourceColumn([
     { id: "sn", label: "S/N" },
     { id: "currency", label: "Currency" },
     { id: "item", label: "Item description" },
@@ -89,20 +90,18 @@ export const SHEET_COLUMNS: Record<SourceMode, { id: SheetColId; label: string }
     { id: "soncap", label: "SONCAP" },
     { id: "agency", label: "Agency" },
     { id: "delivery", label: "Delivery" },
-    { id: "markup", label: "Markup" },
+    { id: "markup", label: "Markup %" },
     { id: "subFx", label: "Sub-total (FX)" },
     { id: "exRate", label: "Ex-rate" },
     { id: "subNgn", label: "Sub-total (NGN)" },
     { id: "installation", label: "Installation" },
     { id: "commission", label: "Sales rep commission" },
-    { id: "qty", label: "Qty" },
     { id: "grand", label: "Grand total (NGN)" },
-  ]),
-  Sea: withSourceColumn([
+  ])),
+  Sea: withQtyAfterSubtotal(withSourceColumn([
     { id: "sn", label: "S/N" },
     { id: "currency", label: "Currency" },
     { id: "item", label: "Item description" },
-    { id: "qty", label: "Qty" },
     { id: "base", label: "Base price" },
     { id: "other", label: "Other charges" },
     { id: "surcharge", label: "Energy surcharge" },
@@ -116,14 +115,14 @@ export const SHEET_COLUMNS: Record<SourceMode, { id: SheetColId; label: string }
     { id: "warehouse", label: "Terminal + warehousing" },
     { id: "agency", label: "Agency" },
     { id: "delivery", label: "Delivery" },
-    { id: "markup", label: "Markup" },
+    { id: "markup", label: "Markup %" },
     { id: "subFx", label: "Sub-total (FX)" },
     { id: "exRate", label: "Exchange rate" },
     { id: "subNgn", label: "Sub-total (NGN)" },
     { id: "installation", label: "Installation" },
     { id: "commission", label: "Sales rep commission" },
     { id: "grand", label: "Grand total (NGN)" },
-  ]),
+  ])),
 };
 
 export const UNIFIED_COLUMNS: { id: SheetColId; label: string; activeFor: SourceMode[] }[] = [
@@ -131,7 +130,6 @@ export const UNIFIED_COLUMNS: { id: SheetColId; label: string; activeFor: Source
   { id: "source", label: "Source", activeFor: ["Local", "Air", "Sea"] },
   { id: "currency", label: "Currency", activeFor: ["Local", "Air", "Sea"] },
   { id: "item", label: "Item description", activeFor: ["Local", "Air", "Sea"] },
-  { id: "qty", label: "Qty", activeFor: ["Local", "Air", "Sea"] },
   { id: "base", label: "Base price", activeFor: ["Local", "Air", "Sea"] },
   { id: "other", label: "Other charges", activeFor: ["Local", "Air", "Sea"] },
   { id: "surcharge", label: "Energy surcharge", activeFor: ["Air", "Sea"] },
@@ -145,11 +143,12 @@ export const UNIFIED_COLUMNS: { id: SheetColId; label: string; activeFor: Source
   { id: "warehouse", label: "Terminal + warehousing", activeFor: ["Sea"] },
   { id: "agency", label: "Agency", activeFor: ["Air", "Sea"] },
   { id: "delivery", label: "Delivery", activeFor: ["Local", "Air", "Sea"] },
-  { id: "markup", label: "Markup", activeFor: ["Local", "Air", "Sea"] },
+  { id: "markup", label: "Markup %", activeFor: ["Local", "Air", "Sea"] },
   { id: "subFx", label: "Sub-total (FX)", activeFor: ["Local", "Air", "Sea"] },
   { id: "exRate", label: "Ex-rate", activeFor: ["Local", "Air", "Sea"] },
   { id: "totalNgn", label: "Total (NGN)", activeFor: ["Local"] },
   { id: "subNgn", label: "Sub-total (NGN)", activeFor: ["Air", "Sea"] },
+  { id: "qty", label: "Qty", activeFor: ["Local", "Air", "Sea"] },
   { id: "installation", label: "Installation", activeFor: ["Local", "Air", "Sea"] },
   { id: "commission", label: "Sales rep commission", activeFor: ["Local", "Air", "Sea"] },
   { id: "grand", label: "Grand total (NGN)", activeFor: ["Local", "Air", "Sea"] },
@@ -160,11 +159,21 @@ export function columnActive(id: SheetColId, source: SourceMode) {
   return column ? column.activeFor.includes(source) : true;
 }
 
-export function visibleSheetColumns(preferredCurrency?: string | null) {
-  // NGN (or no preference) keeps the full default sheet.
-  // Other currencies hide intermediate post-FX columns but keep Grand total (NGN).
-  if (!preferredCurrency || preferredCurrency === "NGN") return UNIFIED_COLUMNS;
-  return UNIFIED_COLUMNS.filter((column) => !COLUMNS_AFTER_FX.includes(column.id));
+/** Full sheet always; preferred currency only changes labels/display amounts. */
+export function visibleSheetColumns(_preferredCurrency?: string | null) {
+  return UNIFIED_COLUMNS;
+}
+
+export function sheetColumnLabel(label: string, preferredCurrency?: SheetCurrency | "" | null) {
+  const currency = preferredCurrency && preferredCurrency !== "NGN" ? preferredCurrency : "NGN";
+  if (currency === "NGN") {
+    if (label === "Markup") return "Markup %";
+    return label;
+  }
+  return label
+    .replaceAll("(NGN)", `(${currency})`)
+    .replaceAll("NGN", currency)
+    .replace(/^Markup$/, "Markup %");
 }
 
 export const SHEET_NOTES: Record<SourceMode, string> = {

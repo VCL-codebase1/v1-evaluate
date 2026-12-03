@@ -36,8 +36,10 @@ it("serializes submissions and decisions and rolls back a decision when its audi
   const submitted = await sql()`select actor from audit_events where estimate_id = ${id} and action = 'sheet.submitted'`;
   expect(submitted.map(event => event.actor)).toEqual([email]);
 
-  // Postgres text cannot contain NUL. The decision's audit insert is the first write using the actor.
-  await expect(decideSheet(id, org, "returned", "invalid\0actor", "Line Manager")).rejects.toThrow();
+  // Returned/rejected require a clarification note; Postgres text still cannot contain NUL in the actor.
+  await expect(
+    decideSheet(id, org, "returned", "invalid\0actor", "Line Manager", "Needs correction"),
+  ).rejects.toThrow();
   expect(await getEstimate(id, org)).toMatchObject({ reviewStage: "in_review", workflowStep: "line_manager" });
   expect(await getSheet(id, org)).toMatchObject({ reviewStage: "in_review" });
 

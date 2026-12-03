@@ -2,9 +2,16 @@ export const openApiDocument = {
   openapi: "3.0.3",
   info: {
     title: "V11 Estimate API",
-    version: "1.1.0",
+    version: "1.2.0",
     description:
-      "Bearer-token API for estimate workflows, version 1.1.0. Authenticate with POST /api/v1/auth/login using provisioned user credentials and send the access token as Authorization: Bearer <token>. This API is separate from the web workspace. Sheet lines may include the manager estimation fields itemNumber, manufacturer, model, partNumber, specification, unit, supplier, sourcing (Local or Foreign), delivery, warehouse, and markup. Foreign sourcing charges are not applied to locally sourced items.",
+      "Bearer-token API for estimate workflows, version 1.2.0. Authenticate with POST /api/v1/auth/login using provisioned user credentials and send the access token as Authorization: Bearer <token>. This API is separate from the web workspace.\n\n"
+      + "Workflow hierarchy: Representative → Line Manager → Sales Director (and reverse on return). "
+      + "Line Manager `approved` advances to Sales Director. Sales Director `approved` finally approves. "
+      + "`returned` sends the estimate one step back (SD→LM, LM→Representative) and requires a clarification `comment`. "
+      + "`rejected` permanently locks the sheet for total rework and also requires `comment`.\n\n"
+      + "Sheet lines include per-row `source` (Local, Air, or Sea/Freight), currency, markup as a percentage string, and optional client `preferredCurrency` on the sheet. "
+      + "When preferredCurrency is a non-NGN value (for example USD), displayed totals are shown in that currency. "
+      + "Foreign sourcing charges are not applied to locally sourced items.",
   },
   servers: [{ url: "/" }],
   tags: [
@@ -29,8 +36,33 @@ export const openApiDocument = {
           id: { type: "string" },
           email: { type: "string" },
           name: { type: "string" },
-          role: { type: "string", enum: ["Representative", "Line Manager", "Sales Director"] },
+          role: {
+            type: "string",
+            enum: ["Representative", "Line Manager", "Sales Director", "Admin", "Super Admin"],
+          },
         },
+      },
+      ReviewStage: {
+        type: "string",
+        enum: ["draft", "in_review", "approved", "returned", "rejected"],
+        description:
+          "draft = editable draft; in_review = awaiting LM or SD; approved = finally approved; returned = sent back for correction; rejected = total rework, permanently locked",
+      },
+      WorkflowStep: {
+        type: "string",
+        enum: ["created", "line_manager", "sales_director", "final"],
+      },
+      PreferredCurrency: {
+        type: "string",
+        enum: ["", "NGN", "USD", "EUR", "GBP", "JPY", "OTHER"],
+        description:
+          "Client preferred currency for sheet display. Empty or NGN keeps NGN totals. Other values display sheet totals in that currency.",
+      },
+      Decision: {
+        type: "string",
+        enum: ["approved", "returned", "rejected"],
+        description:
+          "approved = advance or finally approve; returned = return for correction (requires comment); rejected = total rework and lock sheet (requires comment)",
       },
       Line: {
         type: "object",
@@ -38,12 +70,16 @@ export const openApiDocument = {
         properties: {
           id: { type: "string" },
           item: { type: "string" },
-          source: { type: "string", enum: ["Local", "Air", "Sea"] },
-          currency: { type: "string", enum: ["NGN", "USD", "EUR", "GBP"] },
+          source: {
+            type: "string",
+            enum: ["Local", "Air", "Sea"],
+            description: "Per-row sourcing mode. Sea is shown as Freight in the UI.",
+          },
+          currency: { type: "string", enum: ["NGN", "USD", "EUR", "GBP", "JPY", "OTHER"] },
           qty: { type: "string" },
           base: { type: "string" },
           freight: { type: "string" },
-          msc: { type: "string" },
+          msc: { type: "string", description: "Other charges" },
           itemNumber: { type: "string" },
           manufacturer: { type: "string" },
           model: { type: "string" },
@@ -53,8 +89,45 @@ export const openApiDocument = {
           supplier: { type: "string" },
           sourcing: { type: "string", enum: ["Local", "Foreign"] },
           delivery: { type: "string" },
+          deliveryZone: {
+            type: "string",
+            enum: ["within_city", "outside_lagos", "outside_state", "none"],
+          },
           warehouse: { type: "string" },
-          markup: { type: "string" },
+          markup: {
+            type: "string",
+            description: "Markup percentage (for example \"10\" for 10%).",
+          },
+          installation: {
+            type: "string",
+            description: "Installation percentage.",
+          },
+          bank1Amount: { type: "string" },
+          soncapAmount: { type: "string" },
+          applySoncap: { type: "boolean" },
+          exchangeRateOverride: { type: "string" },
+          freightType: { type: "string", enum: ["Courier", "Airport"] },
+          localType: { type: "string", enum: ["Standard", "Purchase"] },
+        },
+      },
+      Sheet: {
+        type: "object",
+        properties: {
+          estimateId: { type: "string" },
+          version: { type: "string" },
+          reviewStage: { $ref: "#/components/schemas/ReviewStage" },
+          preferredCurrency: { $ref: "#/components/schemas/PreferredCurrency" },
+          lines: { type: "array", items: { $ref: "#/components/schemas/Line" } },
+          submittedAt: { type: "string", nullable: true },
+          submittedBy: { type: "string", nullable: true },
+          rates: { type: "object", additionalProperties: { type: "number" } },
+          summary: {
+            type: "object",
+            properties: {
+              grandTotalNgn: { type: "number" },
+              itemCount: { type: "number" },
+            },
+          },
         },
       },
     },
@@ -157,13 +230,22 @@ export const openApiDocument = {
     "/api/v1/estimates/{id}/sheet": {
       get: {
         tags: ["Estimates"],
-        summary: "Cost breakdown and workflow position",
+        summary: "Cost breakdown, preferred currency, and workflow position",
         parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
-        responses: { "200": { description: "Sheet, totals, and workflow" }, "404": { description: "Not found" } },
+        responses: {
+          "200": {
+            description: "Sheet, totals, preferredCurrency, and workflow",
+            content: { "application/json": { schema: { $ref: "#/components/schemas/Sheet" } } },
+          },
+          "404": { description: "Not found" },
+        },
       },
       put: {
         tags: ["Estimates"],
-        summary: "Replace sheet lines while the estimate is still editable",
+        summary: "Replace sheet lines (and optional preferredCurrency) while the estimate is still editable",
+        description:
+          "Locked when reviewStage is approved or rejected. Line Manager and Sales Director may edit during in_review. "
+          + "preferredCurrency controls client-facing total display (non-NGN hides NGN totals in the UI).",
         parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
         requestBody: {
           required: true,
@@ -172,26 +254,46 @@ export const openApiDocument = {
               schema: {
                 type: "object",
                 required: ["lines"],
-                properties: { lines: { type: "array", items: { $ref: "#/components/schemas/Line" } } },
+                properties: {
+                  lines: { type: "array", items: { $ref: "#/components/schemas/Line" } },
+                  preferredCurrency: { $ref: "#/components/schemas/PreferredCurrency" },
+                },
               },
             },
           },
         },
-        responses: { "200": { description: "Saved sheet" }, "409": { description: "Locked" } },
+        responses: {
+          "200": { description: "Saved sheet" },
+          "403": { description: "Not allowed to edit" },
+          "409": { description: "Locked (approved, rejected, or in review for non-reviewers)" },
+        },
       },
     },
     "/api/v1/estimates/{id}/submit": {
       post: {
         tags: ["Approvals"],
-        summary: "Submit the estimate for line manager review",
+        summary: "Submit the estimate for review",
+        description:
+          "Representative submissions go to Line Manager. Line Manager submissions skip to Sales Director. "
+          + "Sales Director submissions finalize as approved. Rejected estimates cannot be resubmitted.",
         parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
-        responses: { "200": { description: "Submitted" }, "400": { description: "No items" }, "409": { description: "Already submitted" } },
+        responses: {
+          "200": { description: "Submitted" },
+          "400": { description: "No items, rejected, or already submitted" },
+          "409": { description: "Already submitted" },
+        },
       },
     },
     "/api/v1/estimates/{id}/decision": {
       post: {
         tags: ["Approvals"],
-        summary: "Advance or return the estimate. Line Manager approves the first step. Sales Director approves the rest through Finally Approved.",
+        summary: "Approve, return for correction, or reject (total rework)",
+        description:
+          "Line Manager acts while workflowStep is line_manager (or created). "
+          + "Sales Director acts while workflowStep is sales_director.\n\n"
+          + "- approved: LM advances to Sales Director; SD finally approves.\n"
+          + "- returned: sends one step back (SD→LM, LM→Representative). Requires comment.\n"
+          + "- rejected: total rework — permanently locks the sheet. Requires comment.",
         parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
         requestBody: {
           required: true,
@@ -200,12 +302,37 @@ export const openApiDocument = {
               schema: {
                 type: "object",
                 required: ["decision"],
-                properties: { decision: { type: "string", enum: ["approved", "returned"] } },
+                properties: {
+                  decision: { $ref: "#/components/schemas/Decision" },
+                  comment: {
+                    type: "string",
+                    description: "Required clarification note when decision is returned or rejected.",
+                  },
+                },
+              },
+              examples: {
+                approve: {
+                  summary: "Line Manager approve / send to SD",
+                  value: { decision: "approved" },
+                },
+                returnForCorrection: {
+                  summary: "Return for correction",
+                  value: { decision: "returned", comment: "Please revise freight on line 2." },
+                },
+                rejectTotalRework: {
+                  summary: "Reject — total rework",
+                  value: { decision: "rejected", comment: "Scope is wrong; start a new estimate." },
+                },
               },
             },
           },
         },
-        responses: { "200": { description: "Updated workflow" }, "403": { description: "Wrong role" }, "409": { description: "Not in review" } },
+        responses: {
+          "200": { description: "Updated workflow / locked sheet" },
+          "400": { description: "Missing clarification note for returned/rejected" },
+          "403": { description: "Wrong role for this workflow step" },
+          "409": { description: "Not in review" },
+        },
       },
     },
     "/api/v1/approvals": {
@@ -218,7 +345,7 @@ export const openApiDocument = {
     "/api/v1/audit": {
       get: {
         tags: ["Audit"],
-        summary: "History rows",
+        summary: "History rows (includes return/reject notes)",
         parameters: [{ name: "estimateId", in: "query", schema: { type: "string" } }],
         responses: { "200": { description: "Events" } },
       },
@@ -234,7 +361,12 @@ export const openApiDocument = {
             "application/json": {
               schema: {
                 type: "object",
-                properties: { USD: { type: "number" }, EUR: { type: "number" }, GBP: { type: "number" } },
+                properties: {
+                  USD: { type: "number" },
+                  EUR: { type: "number" },
+                  GBP: { type: "number" },
+                  JPY: { type: "number" },
+                },
               },
             },
           },

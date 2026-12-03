@@ -11,7 +11,7 @@ export type SessionUser = {
 
 export type EstimateStatus = "pending" | "approved" | "rejected";
 
-export type ReviewStage = "draft" | "in_review" | "approved" | "returned";
+export type ReviewStage = "draft" | "in_review" | "approved" | "returned" | "rejected";
 
 export type SourceMode = "Local" | "Air" | "Sea";
 

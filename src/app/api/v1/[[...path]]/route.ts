@@ -314,11 +314,20 @@ async function handle(request: Request, context: Context) {
   const decisionMatch = key.match(/^estimates\/([^/]+)\/decision$/);
   if (method === "POST" && decisionMatch) {
     const body = await readJson(request);
-    const decision = body?.decision === "approved" || body?.decision === "returned" ? body.decision : null;
-    if (!decision) return json({ error: "Decision must be approved or returned." }, 400);
+    const decision = body?.decision === "approved" || body?.decision === "returned" || body?.decision === "rejected"
+      ? body.decision
+      : null;
+    if (!decision) return json({ error: "Decision must be approved, returned, or rejected." }, 400);
     const comment = typeof body?.comment === "string" ? body.comment : "";
     const result = await decideEstimate(decisionMatch[1], decision, user, comment);
-    if ("error" in result) return json({ error: result.error }, result.error === "Estimate not found." ? 404 : 409);
+    if ("error" in result) {
+      const status = result.error === "Estimate not found."
+        ? 404
+        : "validation" in result
+          ? 400
+          : 409;
+      return json({ error: result.error }, status);
+    }
     return json(result.sheet);
   }
 
