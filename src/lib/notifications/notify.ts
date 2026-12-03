@@ -32,7 +32,10 @@ function involvedRoles(kind: NotifyKind, nextStep?: string) {
   }
   if (kind === "advanced") return ["Sales Director", "Admin", "Super Admin"];
   if (kind === "approved") return ["Representative", "Line Manager", "Admin", "Super Admin"];
-  if (kind === "returned" || kind === "rejected") {
+  if (kind === "rejected") {
+    return ["Representative", "Line Manager", "Sales Director", "Admin", "Super Admin"];
+  }
+  if (kind === "returned") {
     return nextStep === "line_manager"
       ? ["Line Manager", "Admin", "Super Admin"]
       : ["Representative", "Admin", "Super Admin"];
@@ -65,9 +68,16 @@ function copyFor(kind: NotifyKind, estimate: EstimateRecord, actorName: string, 
       body: `${actorName} gave final approval to ${id} (${title}).`,
     };
   }
-  if (kind === "returned" || kind === "rejected") {
+  if (kind === "rejected") {
     return {
-      subject: `[V11] ${id} returned / rejected`,
+      subject: `[V11] ${id} rejected — total rework`,
+      headline: "Estimate rejected (sheet locked)",
+      body: `${actorName} rejected ${id} (${title}) for total rework${comment ? `: ${comment}` : "."}`,
+    };
+  }
+  if (kind === "returned") {
+    return {
+      subject: `[V11] ${id} returned for correction`,
       headline: "Estimate returned for correction",
       body: `${actorName} returned ${id} (${title})${comment ? `: ${comment}` : "."}`,
     };

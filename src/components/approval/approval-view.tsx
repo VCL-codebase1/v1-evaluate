@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { EstimationSheet } from "@/components/estimation/estimation-sheet";
 import { RfqDetailsCard } from "@/components/rfq/rfq-details-card";
-import { DEFAULT_RULES, type PricingRules } from "@/lib/commercial-types";
+import type { PricingRules } from "@/lib/commercial-types";
 import { auditActionLabel, auditComment, auditStamp } from "@/lib/audit-display";
 import { canManageExchangeRates, isOrgAdmin, returnTargetLabel } from "@/lib/auth/roles";
 import {
@@ -15,7 +15,7 @@ import {
   estimateStatusLabel,
   estimateStatusTone,
 } from "@/lib/estimate-status";
-import { DEFAULT_RATES, formatGrandTotal, summarizeSheet } from "@/lib/estimation";
+import { formatGrandTotal } from "@/lib/estimation";
 import { playNotificationSound } from "@/lib/notifications/sound";
 import { toast } from "@/lib/toast";
 import type { AuditEvent, EstimateRecord, ExchangeRateTable, ReviewStage, SheetLine } from "@/lib/types";
@@ -64,7 +64,7 @@ export function ApprovalPanel() {
   const [failed, setFailed] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [sheetKey, setSheetKey] = useState(0);
-  const [deciding, setDeciding] = useState<"approved" | "returned" | "submit" | "comment" | null>(null);
+  const [deciding, setDeciding] = useState<"approved" | "returned" | "rejected" | "submit" | null>(null);
 
   useEffect(() => {
     fetch("/api/auth/session")
@@ -136,27 +136,21 @@ export function ApprovalPanel() {
     : null;
   const activeSheet = selectedId && sheet?.estimateId === selectedId ? sheet : null;
   const stage = selected?.reviewStage ?? activeSheet?.reviewStage ?? null;
-  const priced = useMemo(
-    () => summarizeSheet(
-      activeSheet?.lines ?? [],
-      { ...DEFAULT_RATES, ...activeSheet?.rates },
-      activeSheet?.rules ?? DEFAULT_RULES,
-    ),
-    [activeSheet],
-  );
   const history = selectedId ? events.filter((event) => event.estimateId === selectedId) : [];
   const step = selected?.workflowStep ?? "created";
   const activeStep = !selectedId
     ? -1
-    : stage === "approved" || step === "final"
+    : stage === "approved" || (stage !== "rejected" && step === "final")
       ? 3
-      : stage === "returned"
-        ? (step === "line_manager" ? 1 : 0)
-        : step === "sales_director"
-          ? 2
-          : step === "line_manager"
-            ? 1
-            : 0;
+      : stage === "rejected"
+        ? 0
+        : stage === "returned"
+          ? (step === "line_manager" ? 1 : 0)
+          : step === "sales_director"
+            ? 2
+            : step === "line_manager"
+              ? 1
+              : 0;
   const canDecide = stage === "in_review" && (
     (role === "Line Manager" && (step === "created" || step === "line_manager"))
     || (role === "Sales Director" && step === "sales_director")
@@ -187,8 +181,12 @@ export function ApprovalPanel() {
     setSheetKey((current) => current + 1);
   }
 
-  async function decide(decision: "approved" | "returned") {
+  async function decide(decision: "approved" | "returned" | "rejected") {
     if (!selectedId || deciding) return;
+    if ((decision === "returned" || decision === "rejected") && !comment.trim()) {
+      setDecisionError("Add a clarification note before returning or rejecting.");
+      return;
+    }
     setDecisionError("");
     setDeciding(decision);
     try {
@@ -207,8 +205,10 @@ export function ApprovalPanel() {
       playNotificationSound();
       toast.success(
         decision === "approved"
-          ? (canFinalApprove ? "Estimate approved" : "Estimate sent to the next reviewer")
-          : `Returned to ${returnTarget} for correction`,
+          ? (canFinalApprove ? "Estimate approved" : "Approved — sent to Sales Director")
+          : decision === "rejected"
+            ? "Estimate rejected — sheet locked"
+            : `Returned to ${returnTarget} for correction`,
         { persist: true },
       );
       setComment("");
@@ -240,37 +240,6 @@ export function ApprovalPanel() {
       reloadQueue();
     } catch {
       toast.error("Unable to submit this estimate. Check your connection and try again.");
-    } finally {
-      setDeciding(null);
-    }
-  }
-
-  async function postComment() {
-    if (!selectedId || deciding || !comment.trim()) {
-      if (!comment.trim()) setDecisionError("Enter a comment before posting.");
-      return;
-    }
-    setDecisionError("");
-    setDeciding("comment");
-    try {
-      const response = await fetch(`/api/estimates/${encodeURIComponent(selectedId)}/comments`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ comment }),
-      });
-      const payload = (await response.json().catch(() => null)) as { error?: string } | null;
-      if (!response.ok) {
-        const message = payload?.error ?? "Unable to post this comment.";
-        setDecisionError(message);
-        toast.error(message);
-        return;
-      }
-      playNotificationSound();
-      toast.success("Comment posted", { persist: true });
-      setComment("");
-      reloadQueue();
-    } catch {
-      toast.error("Unable to post this comment. Check your connection and try again.");
     } finally {
       setDeciding(null);
     }
@@ -417,12 +386,6 @@ export function ApprovalPanel() {
             onSaved={reloadQueue}
           />
 
-          {priced.itemCount > 0 ? (
-            <div className="breakdown-grand">
-              <span>Queue total (NGN)</span>
-              <strong>{formatGrandTotal(priced.grandTotalNgn)}</strong>
-            </div>
-          ) : null}
         </section>
       ) : (
         <section className="surface-card approvals-card">
@@ -471,9 +434,23 @@ export function ApprovalPanel() {
           ) : (
             <>
               <h2>Your decision</h2>
-              <label className="field-label" htmlFor="decision-comment">Comment</label>
-              <textarea id="decision-comment" className="field-input decision-comment" rows={4} value={comment} onChange={(event) => setComment(event.target.value)} />
+              {canDecide ? (
+                <>
+                  <label className="field-label" htmlFor="decision-comment">Clarification note</label>
+                  <textarea
+                    id="decision-comment"
+                    className="field-input decision-comment"
+                    rows={4}
+                    value={comment}
+                    placeholder="Required for Return for Correction or Reject"
+                    onChange={(event) => setComment(event.target.value)}
+                  />
+                </>
+              ) : null}
               {decisionError ? <p className="text-error" role="alert">{decisionError}</p> : null}
+              {stage === "rejected" ? (
+                <p className="text-error" role="status">This estimate was rejected for total rework. The sheet is locked.</p>
+              ) : null}
               <div className="decision-stack">
                 {canEditSheet ? (
                   <Link href={`/estimation?estimate=${encodeURIComponent(selected.id)}`} className="add-item-btn decision-btn">
@@ -491,28 +468,46 @@ export function ApprovalPanel() {
                   </button>
                 ) : null}
                 {canSendToDirector ? (
-                  <button type="button" className="add-item-btn decision-btn" disabled={deciding !== null} onClick={() => decide("approved")}>
-                    {deciding === "approved" ? "Approving…" : "Approve (Send to Sales Director)"}
+                  <>
+                    <button type="button" className="add-item-btn decision-btn" disabled={deciding !== null} onClick={() => decide("approved")}>
+                      {deciding === "approved" ? "Approving…" : "Approve"}
+                    </button>
+                    <button type="button" className="add-item-btn decision-btn" disabled={deciding !== null} onClick={() => decide("approved")}>
+                      {deciding === "approved" ? "Sending…" : "Send for Approval by SD"}
+                    </button>
+                  </>
+                ) : null}
+                {canDecide ? (
+                  <button
+                    type="button"
+                    className="queue-action decision-btn"
+                    disabled={deciding !== null || !comment.trim()}
+                    onClick={() => decide("returned")}
+                  >
+                    {deciding === "returned" ? "Returning…" : "RETURN FOR CORRECTION"}
                   </button>
                 ) : null}
                 {canDecide ? (
-                  <button type="button" className="queue-action decision-btn" disabled={deciding !== null} onClick={() => decide("returned")}>
-                    {deciding === "returned" ? "Returning…" : `Return to ${returnTarget}`}
+                  <button
+                    type="button"
+                    className="queue-action decision-btn is-reject"
+                    disabled={deciding !== null || !comment.trim()}
+                    onClick={() => decide("rejected")}
+                  >
+                    {deciding === "rejected" ? "Rejecting…" : "REJECT: TOTAL REWORK"}
                   </button>
                 ) : null}
-                {canDecide ? (
-                  <button type="button" className="queue-action decision-btn is-reject" disabled={deciding !== null} onClick={() => decide("returned")}>
-                    Reject
-                  </button>
-                ) : null}
-                <button type="button" className="queue-action decision-btn" disabled={deciding !== null || !comment.trim()} onClick={() => void postComment()}>
-                  {deciding === "comment" ? "Posting…" : "Post comment only"}
-                </button>
                 <button type="button" className="queue-action decision-btn" onClick={() => router.push("/approval")}>Close RFQ</button>
                 {stage === "approved" ? (
                   <Link href="/reports" className="add-item-btn decision-btn">Create & Send Quotation to Client</Link>
                 ) : null}
               </div>
+              {canDecide ? (
+                <p className="manager-note">
+                  Return for Correction sends the sheet back to {returnTarget} with your note.
+                  Reject: Total Rework permanently locks the sheet.
+                </p>
+              ) : null}
             </>
           )}
         </section>

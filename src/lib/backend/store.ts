@@ -179,7 +179,12 @@ export async function submitEstimate(id: string, actor: ApiUser) {
   return submitSheet(id, actor.organizationId, actor.email, "v1", actor.role);
 }
 
-export async function decideEstimate(id: string, decision: "approved" | "returned", actor: ApiUser, comment = "") {
+export async function decideEstimate(
+  id: string,
+  decision: "approved" | "returned" | "rejected",
+  actor: ApiUser,
+  comment = "",
+) {
   return decideSheet(id, actor.organizationId, decision, actor.name, actor.role, comment);
 }
 

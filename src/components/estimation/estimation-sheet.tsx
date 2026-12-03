@@ -16,6 +16,7 @@ import {
   SHEET_NOTES,
   SHEET_TABS,
   columnActive,
+  sheetColumnLabel,
   visibleSheetColumns,
   type SheetColId,
 } from "@/lib/sheet-columns";
@@ -43,6 +44,16 @@ function convertNgnToCurrency(amountNgn: number, currency: SheetCurrency, rates:
   const rate = rates[currency];
   if (!(rate > 0)) return null;
   return Math.round((amountNgn / rate) * 100) / 100;
+}
+
+/** Convert a line-currency (FX) amount into preferred display currency via NGN. */
+function convertFxToPreferred(
+  amountFx: number,
+  lineRateToNgn: number,
+  preferred: SheetCurrency,
+  rates: ExchangeRateTable,
+) {
+  return convertNgnToCurrency(amountFx * (lineRateToNgn || 0), preferred, rates);
 }
 
 export function EstimationSheet({
@@ -78,7 +89,7 @@ export function EstimationSheet({
   const [pending, setPending] = useState<"save" | "submit" | "rates" | null>(null);
   const [ratesDirty, setRatesDirty] = useState(false);
 
-  const locked = !editable || reviewStage === "approved";
+  const locked = !editable || reviewStage === "approved" || reviewStage === "rejected";
   const summary = useMemo(() => summarizeSheet(lines, rates, rules), [lines, rates, rules]);
   const rulesConfigured = Object.values(rules).some((value) => value > 0);
   const missingRates = [...new Set(
@@ -87,13 +98,26 @@ export function EstimationSheet({
       .map((line) => line.currency),
   )];
   const columns = useMemo(() => visibleSheetColumns(preferredCurrency || null), [preferredCurrency]);
-  const showPreferredGrandTotal = Boolean(preferredCurrency && preferredCurrency !== "NGN");
-  const preferredTotal = showPreferredGrandTotal && preferredCurrency
-    ? convertNgnToCurrency(summary.grandTotalNgn, preferredCurrency, rates)
-    : null;
+  const displayCurrency: SheetCurrency = preferredCurrency && preferredCurrency !== "NGN" ? preferredCurrency : "NGN";
+  const usePreferredDisplay = displayCurrency !== "NGN";
+  const preferredTotal = usePreferredDisplay
+    ? convertNgnToCurrency(summary.grandTotalNgn, displayCurrency, rates)
+    : summary.grandTotalNgn;
   const dominantSource = lines[0]?.source ?? "Local";
   const canSubmitNow = mode === "originator" && (reviewStage === "draft" || reviewStage === "returned");
-  const canSaveNow = editable && reviewStage !== "approved";
+  const canSaveNow = editable && reviewStage !== "approved" && reviewStage !== "rejected";
+
+  function moneyFromNgn(amountNgn: number) {
+    if (!usePreferredDisplay) return formatGrandTotal(amountNgn);
+    const converted = convertNgnToCurrency(amountNgn, displayCurrency, rates);
+    return converted == null ? "Set exchange rate" : formatGrandTotal(converted);
+  }
+
+  function moneyFromFx(amountFx: number, line: QuoteLine) {
+    if (!usePreferredDisplay) return formatAmount(amountFx);
+    const converted = convertFxToPreferred(amountFx, line.rate, displayCurrency, rates);
+    return converted == null ? "Set exchange rate" : formatAmount(converted);
+  }
 
   useEffect(() => {
     let active = true;
@@ -310,7 +334,9 @@ export function EstimationSheet({
         return numInput(line, index, "msc", "Other charges", inactive);
       case "bank1":
         if (inactive) return <span className="sheet-inactive">—</span>;
-        return local ? formatAmount(line.bank) : numInput(line, index, "bank1Amount", "Bank 1");
+        return local
+          ? moneyFromFx(line.bank, line)
+          : numInput(line, index, "bank1Amount", "Bank 1");
       case "delivery":
         if (inactive) return <span className="sheet-inactive">—</span>;
         return (
@@ -326,7 +352,7 @@ export function EstimationSheet({
                 <option key={option.value} value={option.value}>{option.label}</option>
               ))}
             </select>
-            <span className="sheet-computed-note">{formatAmount(line.deliveryCharge)}</span>
+            <span className="sheet-computed-note">{moneyFromFx(line.deliveryCharge, line)}</span>
           </span>
         );
       case "markup":
@@ -334,34 +360,34 @@ export function EstimationSheet({
         return (
           <span className="sheet-inline-fields">
             {numInput(line, index, "markup", "Markup %")}
-            <span className="sheet-computed-note">₦{formatAmount(line.markupAmount)}</span>
+            <span className="sheet-computed-note">% · {moneyFromFx(line.markupAmount, line)}</span>
           </span>
         );
       case "totalNgn":
       case "subNgn":
-        return inactive ? <span className="sheet-inactive">—</span> : formatGrandTotal(line.unitNgn);
+        return inactive ? <span className="sheet-inactive">—</span> : moneyFromNgn(line.unitNgn);
       case "commission":
-        return inactive ? <span className="sheet-inactive">—</span> : formatAmount(line.commission);
+        return inactive ? <span className="sheet-inactive">—</span> : moneyFromNgn(line.commission);
       case "installation":
         if (inactive) return <span className="sheet-inactive">—</span>;
         return (
           <span className="sheet-inline-fields">
             {numInput(line, index, "installation", "Installation %")}
-            <span className="sheet-computed-note">₦{formatGrandTotal(line.installationCharge)}</span>
+            <span className="sheet-computed-note">{moneyFromNgn(line.installationCharge)}</span>
           </span>
         );
       case "grand":
-        return formatGrandTotal(line.extendedNgn);
+        return moneyFromNgn(line.extendedNgn);
       case "surcharge":
-        return inactive ? <span className="sheet-inactive">—</span> : formatAmount(line.surcharge);
+        return inactive ? <span className="sheet-inactive">—</span> : moneyFromFx(line.surcharge, line);
       case "insurance":
-        return inactive ? <span className="sheet-inactive">—</span> : formatAmount(line.insurance);
+        return inactive ? <span className="sheet-inactive">—</span> : moneyFromFx(line.insurance, line);
       case "bank2":
-        return inactive ? <span className="sheet-inactive">—</span> : formatAmount(line.bank2);
+        return inactive ? <span className="sheet-inactive">—</span> : moneyFromFx(line.bank2, line);
       case "freight":
         return numInput(line, index, "freight", "Freight", inactive);
       case "customs":
-        return inactive ? <span className="sheet-inactive">—</span> : formatAmount(line.customs);
+        return inactive ? <span className="sheet-inactive">—</span> : moneyFromFx(line.customs, line);
       case "soncap":
         if (inactive) return <span className="sheet-inactive">—</span>;
         return (
@@ -377,13 +403,13 @@ export function EstimationSheet({
           </span>
         );
       case "agency":
-        return inactive ? <span className="sheet-inactive">—</span> : formatAmount(line.agent);
+        return inactive ? <span className="sheet-inactive">—</span> : moneyFromFx(line.agent, line);
       case "shipping":
-        return inactive ? <span className="sheet-inactive">—</span> : formatAmount(line.shipping);
+        return inactive ? <span className="sheet-inactive">—</span> : moneyFromFx(line.shipping, line);
       case "warehouse":
-        return inactive ? <span className="sheet-inactive">—</span> : formatAmount(line.warehouseCharge);
+        return inactive ? <span className="sheet-inactive">—</span> : moneyFromFx(line.warehouseCharge, line);
       case "subFx":
-        return inactive ? <span className="sheet-inactive">—</span> : formatAmount(line.systemCost);
+        return inactive ? <span className="sheet-inactive">—</span> : moneyFromFx(line.systemCost, line);
       case "exRate":
         return (
           <input
@@ -419,11 +445,13 @@ export function EstimationSheet({
 
   const submitLabel = reviewStage === "approved"
     ? "Finally approved"
-    : reviewStage === "in_review"
-      ? "Submitted for review"
-      : pending === "submit"
-        ? "Submitting…"
-        : "Submit for review";
+    : reviewStage === "rejected"
+      ? "Rejected — locked"
+      : reviewStage === "in_review"
+        ? "Submitted for review"
+        : pending === "submit"
+          ? "Submitting…"
+          : "Submit for review";
 
   return (
     <div className={embedded ? "sheet-embedded" : "page-stack"}>
@@ -444,6 +472,9 @@ export function EstimationSheet({
       </div>
       {reviewStage === "returned" ? (
         <p className="text-error" role="status">This estimate was returned for correction. Update the sheet and send it for review again.</p>
+      ) : null}
+      {reviewStage === "rejected" ? (
+        <p className="text-error" role="status">This estimate was rejected for total rework. The sheet is locked and cannot be edited.</p>
       ) : null}
 
       <section className="surface-card panel-card sheet-rates-card">
@@ -533,9 +564,9 @@ export function EstimationSheet({
           Set an NGN exchange rate for {missingRates.join(", ")} above or on each affected line before saving or submitting.
         </p>
       ) : null}
-      {showPreferredGrandTotal ? (
+      {usePreferredDisplay ? (
         <p className="manager-note">
-          Grand total (NGN) stays on the sheet. A preferred-currency grand total is shown below as an extra total.
+          Client preferred currency is {displayCurrency}. Sheet totals are shown in {displayCurrency} (NGN values are hidden).
         </p>
       ) : null}
 
@@ -559,7 +590,7 @@ export function EstimationSheet({
                 <tr>
                   {columns.map((column) => (
                     <th key={column.id} scope="col">
-                      {column.label}
+                      {sheetColumnLabel(column.label, preferredCurrency)}
                     </th>
                   ))}
                 </tr>
@@ -592,17 +623,11 @@ export function EstimationSheet({
           </p>
           <div className="sheet-grand-totals">
             <p className="breakdown-grand">
-              <span>Grand total (NGN)</span>
-              <strong>{formatGrandTotal(summary.grandTotalNgn)}</strong>
+              <span>Grand total ({displayCurrency})</span>
+              <strong>
+                {preferredTotal == null ? "Set exchange rate" : formatGrandTotal(preferredTotal)}
+              </strong>
             </p>
-            {showPreferredGrandTotal && preferredCurrency ? (
-              <p className="breakdown-grand">
-                <span>Grand total ({preferredCurrency})</span>
-                <strong>
-                  {preferredTotal == null ? "Set exchange rate" : formatGrandTotal(preferredTotal)}
-                </strong>
-              </p>
-            ) : null}
           </div>
         </div>
       </section>

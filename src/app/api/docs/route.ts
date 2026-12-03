@@ -23,14 +23,19 @@ const html = `<!doctype html>
   <body>
     <div class="wrap">
       <h1>V11 Estimate API</h1>
-      <p>OpenAPI specification is served locally. No third-party scripts are loaded by this page.</p>
+      <p>OpenAPI 1.2.0 is served locally. No third-party scripts are loaded by this page.</p>
       <div class="row">
         <a class="btn" href="/api/v1/openapi.json">Open /api/v1/openapi.json</a>
       </div>
       <div class="card">
         <div class="muted">Quick start</div>
         <pre>POST /api/v1/auth/login { "email": "...", "password": "..." }
-Authorization: Bearer &lt;accessToken&gt;</pre>
+Authorization: Bearer &lt;accessToken&gt;
+
+POST /api/v1/estimates/{id}/decision
+{ "decision": "approved" }
+{ "decision": "returned", "comment": "Revise freight" }
+{ "decision": "rejected", "comment": "Total rework" }</pre>
       </div>
       <div class="card">
         <div class="muted">OpenAPI document</div>

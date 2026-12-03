@@ -80,4 +80,11 @@ describe("estimate status after return", () => {
     expect(estimateNeedsYou(returnedToLm, "Line Manager")).toBe(true);
     expect(canResubmitReturnedEstimate("Line Manager", "line_manager")).toBe(true);
   });
+
+  it("locks rejected estimates with no Needs you", () => {
+    const rejected = { ...base, reviewStage: "rejected" as const, workflowStep: "final" };
+    expect(estimateStatusLabel(rejected.reviewStage)).toBe("Rejected");
+    expect(estimateNeedsYou(rejected, "Line Manager")).toBe(false);
+    expect(estimateNeedsYou(rejected, "Representative")).toBe(false);
+  });
 });

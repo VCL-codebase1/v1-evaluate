@@ -398,6 +398,9 @@ export async function saveSheet(
     if (current.reviewStage === "approved") {
       return { error: "This estimate is locked after final approval." as const };
     }
+    if (current.reviewStage === "rejected") {
+      return { error: "This estimate was rejected and is locked." as const };
+    }
     if (current.reviewStage === "in_review" && !reviewerEdit) {
       return { error: "This estimate is locked while it is in review." as const };
     }
@@ -488,8 +491,10 @@ export async function submitSheet(
     if (named.length === 0) {
       return { error: "Add an item before submitting for review." as const };
     }
-    if (current.reviewStage === "in_review" || current.reviewStage === "approved") {
-      return { error: "This estimate has already been submitted." as const };
+    if (current.reviewStage === "in_review" || current.reviewStage === "approved" || current.reviewStage === "rejected") {
+      return { error: current.reviewStage === "rejected"
+        ? "This estimate was rejected and cannot be resubmitted."
+        : "This estimate has already been submitted." as const };
     }
 
     const { rates: organizationRates } = await getExchangeRateSettings(organizationId, db);
@@ -558,7 +563,7 @@ export async function submitSheet(
 export async function decideSheet(
   id: string,
   organizationId: string,
-  decision: "approved" | "returned",
+  decision: "approved" | "returned" | "rejected",
   actor: string,
   actorRole: string,
   comment = "",
@@ -579,35 +584,57 @@ export async function decideSheet(
     if (current.reviewStage !== "in_review") {
       return { error: "There is no estimate waiting for a decision." as const };
     }
+    const note = text(comment);
+    if ((decision === "returned" || decision === "rejected") && !note) {
+      return { error: "Add a clarification note before returning or rejecting." as const, validation: true as const };
+    }
+
     const isFinalApproval = decision === "approved" && workflowStep === "sales_director";
-    const nextStage: ReviewStage = decision === "returned" ? "returned" : isFinalApproval ? "approved" : "in_review";
-    // Reverse hierarchy: SD → LM → Rep.
-    const nextWorkflowStep = decision === "returned"
-      ? returnWorkflowStep(workflowStep)
-      : isFinalApproval ? "final" : "sales_director";
+    const nextStage: ReviewStage = decision === "rejected"
+      ? "rejected"
+      : decision === "returned"
+        ? "returned"
+        : isFinalApproval ? "approved" : "in_review";
+    // Reverse hierarchy on return: SD → LM → Rep. Reject locks the sheet permanently.
+    const nextWorkflowStep = decision === "rejected"
+      ? "final"
+      : decision === "returned"
+        ? returnWorkflowStep(workflowStep)
+        : isFinalApproval ? "final" : "sales_director";
     const { rates: organizationRates } = await getExchangeRateSettings(organizationId, db);
     const rates = current.rateSnapshot ?? organizationRates;
     const summary = quoteSummary(current.lines, rates, effectiveRules);
+    const nextStatus = nextStage === "approved" ? "approved" : nextStage === "returned" || nextStage === "rejected" ? "rejected" : "pending";
     await db`
       update estimate_sheets set review_stage = ${nextStage}, updated_at = now() where estimate_id = ${id}
     `;
     await db`
       update estimates
       set total_ngn = ${summary.grandTotalNgn}, workflow_step = ${nextWorkflowStep}, review_stage = ${nextStage},
-          status = ${nextStage === "approved" ? "approved" : nextStage === "returned" ? "rejected" : "pending"},
+          status = ${nextStatus},
           updated_at = now()
       where id = ${id} and organization_id = ${organizationId}
     `;
-    const note = text(comment);
     const returnedTo = returnTargetLabel(workflowStep);
-    const decisionDetail = decision === "approved"
-      ? isFinalApproval ? "Finally approved by Sales Director" : "Approved by Line Manager; sent to Sales Director"
-      : `Returned to ${returnedTo}`;
+    const decisionDetail = decision === "rejected"
+      ? "Rejected — total rework (sheet locked)"
+      : decision === "returned"
+        ? `Returned to ${returnedTo} for correction`
+        : isFinalApproval
+          ? "Finally approved by Sales Director"
+          : "Approved by Line Manager; sent to Sales Director";
     const actorLabel = `${actor} (${actorRole})`;
+    const action = decision === "rejected"
+      ? "sheet.rejected"
+      : decision === "returned"
+        ? "sheet.returned"
+        : isFinalApproval
+          ? "sheet.approved"
+          : "sheet.advanced";
     await recordAudit({
       organizationId,
       actor: actorLabel,
-      action: decision === "returned" ? "sheet.returned" : isFinalApproval ? "sheet.approved" : "sheet.advanced",
+      action,
       estimateId: id,
       detail: note ? `${decisionDetail}: ${note}` : decisionDetail,
     }, db);
@@ -633,7 +660,13 @@ export async function decideSheet(
         summary,
       },
       notify: {
-        kind: decision === "returned" ? "returned" as const : isFinalApproval ? "approved" as const : "advanced" as const,
+        kind: decision === "rejected"
+          ? "rejected" as const
+          : decision === "returned"
+            ? "returned" as const
+            : isFinalApproval
+              ? "approved" as const
+              : "advanced" as const,
         comment: note || undefined,
         nextStep: nextWorkflowStep,
       },
