@@ -77,9 +77,15 @@ export type SheetLine = {
   applyVat?: boolean;
   applySoncap?: boolean;
   customsRate?: string;
+  customsAmount?: string;
   agencyRate?: string;
   shippingRate?: string;
   bank1Amount?: string;
+  bank2Rate?: string;
+  surchargeRate?: string;
+  insuranceRate?: string;
+  vatRate?: string;
+  withholdingRate?: string;
   localType?: "Standard" | "Purchase";
   soncapAmount?: string;
 };

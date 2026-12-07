@@ -300,7 +300,7 @@ function cleanLine(line: Partial<SheetLine>, index: number): SheetLine | null {
   const base = text(line.base);
   const freight = text(line.freight);
   const msc = text(line.msc);
-  if (!item && !qty && !base && !freight && !msc && !text(line.itemNumber) && !text(line.manufacturer)) return null;
+  if (!item && !qty && !base && !freight && !msc && !text(line.itemNumber) && !text(line.manufacturer) && !text(line.model)) return null;
   return {
     id: text(line.id) || `line-${index + 1}`,
     item,
@@ -330,9 +330,15 @@ function cleanLine(line: Partial<SheetLine>, index: number): SheetLine | null {
     applyVat: line.applyVat === true,
     applySoncap: line.applySoncap === true,
     customsRate: text(line.customsRate),
+    customsAmount: text(line.customsAmount),
     agencyRate: text(line.agencyRate),
     shippingRate: text(line.shippingRate),
     bank1Amount: text(line.bank1Amount),
+    bank2Rate: text(line.bank2Rate),
+    surchargeRate: text(line.surchargeRate),
+    insuranceRate: text(line.insuranceRate),
+    vatRate: text(line.vatRate),
+    withholdingRate: text(line.withholdingRate),
     localType: line.localType === "Standard" ? "Standard" : "Purchase",
     soncapAmount: text(line.soncapAmount),
   };
@@ -347,7 +353,11 @@ function requireConfiguredRates(lines: SheetLine[], rates: ExchangeRateTable) {
 }
 
 function validateLineAmounts(lines: SheetLine[]) {
-  const fields: (keyof SheetLine)[] = ["qty", "base", "freight", "msc", "bank1Amount", "soncapAmount", "delivery", "deliveryOutside", "warehouse", "markup", "installation", "customsRate", "agencyRate", "shippingRate", "exchangeRateOverride"];
+  const fields: (keyof SheetLine)[] = [
+    "qty", "base", "freight", "msc", "bank1Amount", "bank2Rate", "soncapAmount", "delivery", "deliveryOutside",
+    "warehouse", "markup", "installation", "customsRate", "customsAmount", "agencyRate", "shippingRate",
+    "surchargeRate", "insuranceRate", "vatRate", "withholdingRate", "exchangeRateOverride",
+  ];
   for (const [index, line] of lines.entries()) {
     if (line.item.trim() && !line.qty.trim()) {
       return `Item ${index + 1}: enter a quantity greater than zero.`;

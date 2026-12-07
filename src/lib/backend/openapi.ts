@@ -2,16 +2,17 @@ export const openApiDocument = {
   openapi: "3.0.3",
   info: {
     title: "V11 Estimate API",
-    version: "1.2.0",
+    version: "1.2.1",
     description:
-      "Bearer-token API for estimate workflows, version 1.2.0. Authenticate with POST /api/v1/auth/login using provisioned user credentials and send the access token as Authorization: Bearer <token>. This API is separate from the web workspace.\n\n"
+      "Bearer-token API for estimate workflows, version 1.2.1. Authenticate with POST /api/v1/auth/login using provisioned user credentials and send the access token as Authorization: Bearer <token>. This API is separate from the web workspace.\n\n"
       + "Workflow hierarchy: Representative → Line Manager → Sales Director (and reverse on return). "
       + "Line Manager `approved` advances to Sales Director. Sales Director `approved` finally approves. "
       + "`returned` sends the estimate one step back (SD→LM, LM→Representative) and requires a clarification `comment`. "
       + "`rejected` permanently locks the sheet for total rework and also requires `comment`.\n\n"
-      + "Sheet lines include per-row `source` (Local, Air, or Sea/Freight), currency, markup as a percentage string, and optional client `preferredCurrency` on the sheet. "
-      + "When preferredCurrency is a non-NGN value (for example USD), displayed totals are shown in that currency. "
-      + "Foreign sourcing charges are not applied to locally sourced items.",
+      + "Sheet lines include brand/model (`manufacturer`, `model`), per-row `source` (Local, Air, or Sea/Freight), and optional client `preferredCurrency`. "
+      + "Absolute amount fields: bank1Amount, freight, delivery, soncapAmount, sea customsAmount, warehouse, and sea installation. "
+      + "Percentage fields (editable on sheet): markup, surchargeRate, insuranceRate, bank2Rate, vatRate, withholdingRate, air customsRate, agencyRate, shippingRate. "
+      + "When preferredCurrency is a non-NGN value (for example USD), displayed totals are shown in that currency.",
   },
   servers: [{ url: "/" }],
   tags: [
@@ -81,29 +82,38 @@ export const openApiDocument = {
           freight: { type: "string" },
           msc: { type: "string", description: "Other charges" },
           itemNumber: { type: "string" },
-          manufacturer: { type: "string" },
-          model: { type: "string" },
+          manufacturer: { type: "string", description: "Brand" },
+          model: { type: "string", description: "Model" },
           partNumber: { type: "string" },
           specification: { type: "string" },
           unit: { type: "string" },
           supplier: { type: "string" },
           sourcing: { type: "string", enum: ["Local", "Foreign"] },
-          delivery: { type: "string" },
+          delivery: { type: "string", description: "Delivery amount (not a percentage)." },
           deliveryZone: {
             type: "string",
             enum: ["within_city", "outside_lagos", "outside_state", "none"],
           },
-          warehouse: { type: "string" },
+          warehouse: { type: "string", description: "Sea terminal + warehousing amount." },
           markup: {
             type: "string",
             description: "Markup percentage (for example \"10\" for 10%).",
           },
           installation: {
             type: "string",
-            description: "Installation percentage.",
+            description: "Sea: absolute amount. Local/Air: percentage of line total.",
           },
-          bank1Amount: { type: "string" },
-          soncapAmount: { type: "string" },
+          bank1Amount: { type: "string", description: "Bank 1 absolute amount." },
+          bank2Rate: { type: "string", description: "Bank 2 percentage override." },
+          surchargeRate: { type: "string", description: "Energy surcharge percentage override." },
+          insuranceRate: { type: "string", description: "Insurance percentage override." },
+          vatRate: { type: "string", description: "VAT percentage (editable on sheet)." },
+          withholdingRate: { type: "string", description: "Withholding tax percentage (editable on sheet)." },
+          customsRate: { type: "string", description: "Air customs percentage override." },
+          customsAmount: { type: "string", description: "Sea duty absolute amount." },
+          agencyRate: { type: "string" },
+          shippingRate: { type: "string" },
+          soncapAmount: { type: "string", description: "SONCAP absolute amount per shipment." },
           applySoncap: { type: "boolean" },
           exchangeRateOverride: { type: "string" },
           freightType: { type: "string", enum: ["Courier", "Airport"] },

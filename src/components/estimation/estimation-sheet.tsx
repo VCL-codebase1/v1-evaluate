@@ -270,11 +270,19 @@ export function EstimationSheet({
     }
   }
 
-  function numInput(line: QuoteLine, index: number, field: keyof SheetLine, label: string, inactive = false) {
+  function numInput(
+    line: QuoteLine,
+    index: number,
+    field: keyof SheetLine,
+    label: string,
+    inactive = false,
+    placeholder = "",
+  ) {
     return (
       <input
         className={inactive ? "sheet-input sheet-input-num is-inactive" : "sheet-input sheet-input-num"}
         value={inactive ? "" : ((line[field] as string | undefined) ?? "")}
+        placeholder={inactive ? "" : placeholder}
         disabled={locked || inactive}
         aria-label={`${label} ${index + 1}`}
         onChange={(event) => updateLine(line.id, { [field]: event.target.value } as Partial<SheetLine>)}
@@ -282,8 +290,31 @@ export function EstimationSheet({
     );
   }
 
+  function percentInput(
+    line: QuoteLine,
+    index: number,
+    field: keyof SheetLine,
+    label: string,
+    ruleDefault: number,
+    computedAmount: number,
+    fromNgn = false,
+    inactive = false,
+  ) {
+    if (inactive) return <span className="sheet-inactive">—</span>;
+    return (
+      <span className="sheet-inline-fields">
+        {numInput(line, index, field, label, false, ruleDefault > 0 ? String(ruleDefault) : "")}
+        <span className="sheet-computed-note">
+          % · {fromNgn ? moneyFromNgn(computedAmount) : moneyFromFx(computedAmount, line)}
+        </span>
+      </span>
+    );
+  }
+
   function renderCell(col: SheetColId, line: QuoteLine, index: number) {
     const local = isLocalSource(line);
+    const sea = line.source === "Sea";
+    const courier = line.source === "Air" && line.freightType === "Courier";
     const inactive = !columnActive(col, line.source);
     switch (col) {
       case "sn":
@@ -326,6 +357,27 @@ export function EstimationSheet({
             onChange={(event) => updateLine(line.id, { item: event.target.value })}
           />
         );
+      case "brandModel":
+        return (
+          <span className="sheet-inline-fields">
+            <input
+              className="sheet-input"
+              value={line.manufacturer ?? ""}
+              disabled={locked}
+              placeholder="Brand"
+              aria-label={`Brand ${index + 1}`}
+              onChange={(event) => updateLine(line.id, { manufacturer: event.target.value })}
+            />
+            <input
+              className="sheet-input"
+              value={line.model ?? ""}
+              disabled={locked}
+              placeholder="Model"
+              aria-label={`Model ${index + 1}`}
+              onChange={(event) => updateLine(line.id, { model: event.target.value })}
+            />
+          </span>
+        );
       case "qty":
         return numInput(line, index, "qty", "Qty", inactive);
       case "base":
@@ -334,9 +386,7 @@ export function EstimationSheet({
         return numInput(line, index, "msc", "Other charges", inactive);
       case "bank1":
         if (inactive) return <span className="sheet-inactive">—</span>;
-        return local
-          ? moneyFromFx(line.bank, line)
-          : numInput(line, index, "bank1Amount", "Bank 1");
+        return numInput(line, index, "bank1Amount", "Bank 1");
       case "delivery":
         if (inactive) return <span className="sheet-inactive">—</span>;
         return (
@@ -345,49 +395,95 @@ export function EstimationSheet({
               className="sheet-select"
               value={line.deliveryZone ?? "within_city"}
               disabled={locked}
-              aria-label={`Delivery ${index + 1}`}
+              aria-label={`Delivery zone ${index + 1}`}
               onChange={(event) => updateLine(line.id, { deliveryZone: event.target.value as DeliveryZone })}
             >
               {DELIVERY_ZONE_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value}>{option.label}</option>
               ))}
             </select>
-            <span className="sheet-computed-note">{moneyFromFx(line.deliveryCharge, line)}</span>
+            {numInput(line, index, "delivery", "Delivery amount")}
           </span>
         );
       case "markup":
-        if (inactive) return <span className="sheet-inactive">—</span>;
-        return (
-          <span className="sheet-inline-fields">
-            {numInput(line, index, "markup", "Markup %")}
-            <span className="sheet-computed-note">% · {moneyFromFx(line.markupAmount, line)}</span>
-          </span>
+        return percentInput(
+          line,
+          index,
+          "markup",
+          "Markup %",
+          local
+            ? (line.localType === "Purchase" ? rules.localPurchaseMarkup : rules.localMarkup)
+            : sea ? rules.seaMarkup : courier ? rules.courierMarkup : rules.markup,
+          line.markupAmount,
+          false,
+          inactive,
         );
       case "totalNgn":
       case "subNgn":
         return inactive ? <span className="sheet-inactive">—</span> : moneyFromNgn(line.unitNgn);
       case "commission":
-        return inactive ? <span className="sheet-inactive">—</span> : moneyFromNgn(line.commission);
-      case "installation":
         if (inactive) return <span className="sheet-inactive">—</span>;
         return (
           <span className="sheet-inline-fields">
-            {numInput(line, index, "installation", "Installation %")}
-            <span className="sheet-computed-note">{moneyFromNgn(line.installationCharge)}</span>
+            <span className="sheet-computed-note">{rules.commission || 0}%</span>
+            <span className="sheet-computed-note">{moneyFromNgn(line.commission)}</span>
           </span>
+        );
+      case "installation":
+        if (inactive) return <span className="sheet-inactive">—</span>;
+        if (sea) return numInput(line, index, "installation", "Installation amount");
+        return percentInput(
+          line,
+          index,
+          "installation",
+          "Installation %",
+          local ? rules.localInstallation : rules.installation,
+          line.installationCharge,
+          true,
         );
       case "grand":
         return moneyFromNgn(line.extendedNgn);
       case "surcharge":
-        return inactive ? <span className="sheet-inactive">—</span> : moneyFromFx(line.surcharge, line);
+        return percentInput(
+          line,
+          index,
+          "surchargeRate",
+          "Energy surcharge %",
+          sea ? rules.seaSurcharge : rules.surcharge,
+          line.surcharge,
+          false,
+          inactive,
+        );
       case "insurance":
-        return inactive ? <span className="sheet-inactive">—</span> : moneyFromFx(line.insurance, line);
+        return percentInput(line, index, "insuranceRate", "Insurance %", rules.insurance, line.insurance, false, inactive);
       case "bank2":
-        return inactive ? <span className="sheet-inactive">—</span> : moneyFromFx(line.bank2, line);
+        return percentInput(
+          line,
+          index,
+          "bank2Rate",
+          "Bank 2 %",
+          sea ? rules.seaBank : courier ? rules.courierBank : rules.airBank,
+          line.bank2,
+          false,
+          inactive,
+        );
+      case "vat":
+        return percentInput(line, index, "vatRate", "VAT %", rules.vat, line.vat, false, inactive);
+      case "wht":
+        return percentInput(line, index, "withholdingRate", "Withholding tax %", rules.withholding, Math.abs(line.withholding), false, inactive);
       case "freight":
-        return numInput(line, index, "freight", "Freight", inactive);
+        return numInput(line, index, "freight", "Freight cost", inactive);
       case "customs":
-        return inactive ? <span className="sheet-inactive">—</span> : moneyFromFx(line.customs, line);
+        if (inactive) return <span className="sheet-inactive">—</span>;
+        if (sea) return numInput(line, index, "customsAmount", "Duty");
+        return percentInput(
+          line,
+          index,
+          "customsRate",
+          "Custom duty %",
+          courier ? rules.courierCustoms : rules.customs,
+          line.customs,
+        );
       case "soncap":
         if (inactive) return <span className="sheet-inactive">—</span>;
         return (
@@ -403,11 +499,21 @@ export function EstimationSheet({
           </span>
         );
       case "agency":
-        return inactive ? <span className="sheet-inactive">—</span> : moneyFromFx(line.agent, line);
+        return percentInput(
+          line,
+          index,
+          "agencyRate",
+          "Agency %",
+          courier ? rules.courierAgency : sea ? rules.seaAgency : rules.agency,
+          line.agent,
+          false,
+          inactive,
+        );
       case "shipping":
-        return inactive ? <span className="sheet-inactive">—</span> : moneyFromFx(line.shipping, line);
+        return percentInput(line, index, "shippingRate", "Shipping line %", rules.shipping, line.shipping, false, inactive);
       case "warehouse":
-        return inactive ? <span className="sheet-inactive">—</span> : moneyFromFx(line.warehouseCharge, line);
+        if (inactive) return <span className="sheet-inactive">—</span>;
+        return numInput(line, index, "warehouse", "Terminal + warehousing");
       case "subFx":
         return inactive ? <span className="sheet-inactive">—</span> : moneyFromFx(line.systemCost, line);
       case "exRate":
@@ -590,7 +696,7 @@ export function EstimationSheet({
                 <tr>
                   {columns.map((column) => (
                     <th key={column.id} scope="col">
-                      {sheetColumnLabel(column.label, preferredCurrency)}
+                      {sheetColumnLabel(column.label, preferredCurrency, dominantSource)}
                     </th>
                   ))}
                 </tr>
