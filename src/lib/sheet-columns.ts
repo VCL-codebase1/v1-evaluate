@@ -11,6 +11,7 @@ export type SheetColId =
   | "source"
   | "currency"
   | "item"
+  | "brandModel"
   | "qty"
   | "base"
   | "other"
@@ -24,6 +25,8 @@ export type SheetColId =
   | "surcharge"
   | "insurance"
   | "bank2"
+  | "vat"
+  | "wht"
   | "freight"
   | "customs"
   | "soncap"
@@ -64,63 +67,72 @@ export const SHEET_COLUMNS: Record<SourceMode, { id: SheetColId; label: string }
     { id: "sn", label: "S/N" },
     { id: "currency", label: "Currency" },
     { id: "item", label: "Item description" },
+    { id: "brandModel", label: "Brand / model" },
     { id: "base", label: "Base price" },
     { id: "other", label: "Other charges" },
     { id: "bank1", label: "Bank 1" },
+    { id: "vat", label: "VAT %" },
+    { id: "wht", label: "Withholding tax %" },
     { id: "delivery", label: "Delivery" },
     { id: "markup", label: "Markup %" },
     { id: "subFx", label: "Sub-total (FX)" },
     { id: "exRate", label: "Ex-rate" },
     { id: "totalNgn", label: "Total (NGN)" },
-    { id: "commission", label: "Sales rep commission" },
-    { id: "installation", label: "Installation" },
+    { id: "commission", label: "Sales rep commission %" },
+    { id: "installation", label: "Installation %" },
     { id: "grand", label: "Grand total (NGN)" },
   ])),
   Air: withQtyAfterSubtotal(withSourceColumn([
     { id: "sn", label: "S/N" },
     { id: "currency", label: "Currency" },
     { id: "item", label: "Item description" },
+    { id: "brandModel", label: "Brand / model" },
     { id: "base", label: "Base price" },
     { id: "other", label: "Other charges" },
-    { id: "surcharge", label: "Energy surcharge" },
+    { id: "surcharge", label: "Energy surcharge %" },
     { id: "bank1", label: "Bank 1" },
-    { id: "bank2", label: "Bank 2" },
-    { id: "freight", label: "Freight" },
-    { id: "customs", label: "Custom duty" },
+    { id: "bank2", label: "Bank 2 %" },
+    { id: "vat", label: "VAT %" },
+    { id: "wht", label: "Withholding tax %" },
+    { id: "freight", label: "Freight cost" },
+    { id: "customs", label: "Custom duty %" },
     { id: "soncap", label: "SONCAP" },
-    { id: "agency", label: "Agency" },
+    { id: "agency", label: "Agency %" },
     { id: "delivery", label: "Delivery" },
     { id: "markup", label: "Markup %" },
     { id: "subFx", label: "Sub-total (FX)" },
     { id: "exRate", label: "Ex-rate" },
     { id: "subNgn", label: "Sub-total (NGN)" },
-    { id: "installation", label: "Installation" },
-    { id: "commission", label: "Sales rep commission" },
+    { id: "installation", label: "Installation %" },
+    { id: "commission", label: "Sales rep commission %" },
     { id: "grand", label: "Grand total (NGN)" },
   ])),
   Sea: withQtyAfterSubtotal(withSourceColumn([
     { id: "sn", label: "S/N" },
     { id: "currency", label: "Currency" },
     { id: "item", label: "Item description" },
+    { id: "brandModel", label: "Brand / model" },
     { id: "base", label: "Base price" },
     { id: "other", label: "Other charges" },
-    { id: "surcharge", label: "Energy surcharge" },
-    { id: "insurance", label: "Insurance" },
+    { id: "surcharge", label: "Energy surcharge %" },
+    { id: "insurance", label: "Insurance %" },
     { id: "bank1", label: "Bank 1" },
-    { id: "bank2", label: "Bank 2" },
-    { id: "freight", label: "Freight" },
-    { id: "customs", label: "Custom duty" },
+    { id: "bank2", label: "Bank 2 %" },
+    { id: "vat", label: "VAT %" },
+    { id: "wht", label: "Withholding tax %" },
+    { id: "freight", label: "Freight cost" },
+    { id: "customs", label: "Duty" },
     { id: "soncap", label: "SONCAP" },
-    { id: "shipping", label: "Shipping line" },
+    { id: "shipping", label: "Shipping line %" },
     { id: "warehouse", label: "Terminal + warehousing" },
-    { id: "agency", label: "Agency" },
+    { id: "agency", label: "Agency %" },
     { id: "delivery", label: "Delivery" },
     { id: "markup", label: "Markup %" },
     { id: "subFx", label: "Sub-total (FX)" },
     { id: "exRate", label: "Exchange rate" },
     { id: "subNgn", label: "Sub-total (NGN)" },
     { id: "installation", label: "Installation" },
-    { id: "commission", label: "Sales rep commission" },
+    { id: "commission", label: "Sales rep commission %" },
     { id: "grand", label: "Grand total (NGN)" },
   ])),
 };
@@ -130,18 +142,21 @@ export const UNIFIED_COLUMNS: { id: SheetColId; label: string; activeFor: Source
   { id: "source", label: "Source", activeFor: ["Local", "Air", "Sea"] },
   { id: "currency", label: "Currency", activeFor: ["Local", "Air", "Sea"] },
   { id: "item", label: "Item description", activeFor: ["Local", "Air", "Sea"] },
+  { id: "brandModel", label: "Brand / model", activeFor: ["Local", "Air", "Sea"] },
   { id: "base", label: "Base price", activeFor: ["Local", "Air", "Sea"] },
   { id: "other", label: "Other charges", activeFor: ["Local", "Air", "Sea"] },
-  { id: "surcharge", label: "Energy surcharge", activeFor: ["Air", "Sea"] },
-  { id: "insurance", label: "Insurance", activeFor: ["Sea"] },
+  { id: "surcharge", label: "Energy surcharge %", activeFor: ["Air", "Sea"] },
+  { id: "insurance", label: "Insurance %", activeFor: ["Sea"] },
   { id: "bank1", label: "Bank 1", activeFor: ["Local", "Air", "Sea"] },
-  { id: "bank2", label: "Bank 2", activeFor: ["Air", "Sea"] },
-  { id: "freight", label: "Freight", activeFor: ["Air", "Sea"] },
+  { id: "bank2", label: "Bank 2 %", activeFor: ["Air", "Sea"] },
+  { id: "vat", label: "VAT %", activeFor: ["Local", "Air", "Sea"] },
+  { id: "wht", label: "Withholding tax %", activeFor: ["Local", "Air", "Sea"] },
+  { id: "freight", label: "Freight cost", activeFor: ["Air", "Sea"] },
   { id: "customs", label: "Custom duty", activeFor: ["Air", "Sea"] },
   { id: "soncap", label: "SONCAP", activeFor: ["Air", "Sea"] },
-  { id: "shipping", label: "Shipping line", activeFor: ["Sea"] },
+  { id: "shipping", label: "Shipping line %", activeFor: ["Sea"] },
   { id: "warehouse", label: "Terminal + warehousing", activeFor: ["Sea"] },
-  { id: "agency", label: "Agency", activeFor: ["Air", "Sea"] },
+  { id: "agency", label: "Agency %", activeFor: ["Air", "Sea"] },
   { id: "delivery", label: "Delivery", activeFor: ["Local", "Air", "Sea"] },
   { id: "markup", label: "Markup %", activeFor: ["Local", "Air", "Sea"] },
   { id: "subFx", label: "Sub-total (FX)", activeFor: ["Local", "Air", "Sea"] },
@@ -150,7 +165,7 @@ export const UNIFIED_COLUMNS: { id: SheetColId; label: string; activeFor: Source
   { id: "subNgn", label: "Sub-total (NGN)", activeFor: ["Air", "Sea"] },
   { id: "qty", label: "Qty", activeFor: ["Local", "Air", "Sea"] },
   { id: "installation", label: "Installation", activeFor: ["Local", "Air", "Sea"] },
-  { id: "commission", label: "Sales rep commission", activeFor: ["Local", "Air", "Sea"] },
+  { id: "commission", label: "Sales rep commission %", activeFor: ["Local", "Air", "Sea"] },
   { id: "grand", label: "Grand total (NGN)", activeFor: ["Local", "Air", "Sea"] },
 ];
 
@@ -164,22 +179,24 @@ export function visibleSheetColumns(_preferredCurrency?: string | null) {
   return UNIFIED_COLUMNS;
 }
 
-export function sheetColumnLabel(label: string, preferredCurrency?: SheetCurrency | "" | null) {
+export function sheetColumnLabel(label: string, preferredCurrency?: SheetCurrency | "" | null, source?: SourceMode) {
+  let next = label;
+  if (source === "Sea" && label === "Custom duty") next = "Duty";
+  if (source === "Sea" && label === "Installation") next = "Installation";
+  if (source !== "Sea" && label === "Installation") next = "Installation %";
+  if (source === "Air" && label === "Custom duty") next = "Custom duty %";
+
   const currency = preferredCurrency && preferredCurrency !== "NGN" ? preferredCurrency : "NGN";
-  if (currency === "NGN") {
-    if (label === "Markup") return "Markup %";
-    return label;
-  }
-  return label
+  if (currency === "NGN") return next;
+  return next
     .replaceAll("(NGN)", `(${currency})`)
-    .replaceAll("NGN", currency)
-    .replace(/^Markup$/, "Markup %");
+    .replaceAll("NGN", currency);
 }
 
 export const SHEET_NOTES: Record<SourceMode, string> = {
-  Local: "Local sourcing. Choose any currency; exchange rates apply when the line is not NGN.",
-  Air: "Airport / courier. Choose any currency; exchange rates apply when the line is not NGN.",
-  Sea: "Sea freight. Choose any currency; exchange rates apply when the line is not NGN.",
+  Local: "Local sourcing. Bank 1, other charges, and delivery are amounts. Markup, VAT, and withholding tax are percentages.",
+  Air: "Airport / courier. Bank 1, freight, SONCAP, and delivery are amounts. Surcharge, Bank 2, duty, agency, markup, VAT, and withholding tax are percentages.",
+  Sea: "Sea freight. Duty, terminal + warehousing, delivery, installation, freight, Bank 1, and SONCAP are amounts. Other rule-driven charges show as percentages.",
 };
 
 export const ALL_SHEET_CURRENCIES = ["NGN", "USD", "EUR", "GBP", "JPY", "OTHER"] as const;

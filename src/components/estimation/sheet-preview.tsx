@@ -14,6 +14,11 @@ function cellValue(col: SheetColId, line: QuoteLine) {
       return line.currency;
     case "item":
       return line.item || "—";
+    case "brandModel": {
+      const brand = line.manufacturer?.trim() || "";
+      const model = line.model?.trim() || "";
+      return [brand, model].filter(Boolean).join(" / ") || "—";
+    }
     case "qty":
       return line.qty || "0";
     case "base":
@@ -22,6 +27,10 @@ function cellValue(col: SheetColId, line: QuoteLine) {
       return fieldValue(line.msc);
     case "bank1":
       return formatAmount(line.bank);
+    case "vat":
+      return formatAmount(line.vat);
+    case "wht":
+      return formatAmount(Math.abs(line.withholding));
     case "delivery": {
       const zone = DELIVERY_ZONE_OPTIONS.find((option) => option.value === (line.deliveryZone ?? "within_city"));
       return `${zone?.label ?? "Within city"} · ${formatAmount(line.deliveryCharge)}`;
