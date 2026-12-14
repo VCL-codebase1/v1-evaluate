@@ -3,7 +3,6 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import {
   createEstimate,
-  dashboard,
   decideEstimate,
   dropRefreshToken,
   findUserByEmail,
@@ -39,6 +38,7 @@ import { log, requestMeta } from "@/lib/observability/logger";
 import { checkThrottle, checkThrottles, clearThrottle, registerFailure, throttleSubject } from "@/lib/auth/throttle";
 import { isUserLocked, markLoginFailure, markLoginSuccess } from "@/lib/auth/users";
 import { canManageExchangeRates, canSubmitEstimate, isOrgAdmin } from "@/lib/auth/roles";
+import { canViewEstimate, filterEstimatesForRole, ownedEstimateScope } from "@/lib/estimate-status";
 import { getSupabaseAnonKey, getSupabaseUrl } from "@/lib/supabase/env";
 import { supabaseFetch } from "@/lib/supabase/fetch";
 
@@ -167,18 +167,37 @@ async function handle(request: Request, context: Context) {
   }
 
   if (method === "GET" && key === "auth/me") return json({ user: publicUser(user) });
-  if (method === "GET" && key === "estimates") return json({ estimates: await listEstimates(user.organizationId) });
+  const ownerScope = ownedEstimateScope(user.role, user.id);
+  if (method === "GET" && key === "estimates") {
+    const estimates = filterEstimatesForRole(await listEstimates(user.organizationId), user.role, user.id);
+    return json({ estimates });
+  }
   if (method === "GET" && key === "approvals") {
-    return json({ estimates: await listApprovals(user.organizationId) });
+    const estimates = filterEstimatesForRole(await listApprovals(user.organizationId), user.role, user.id);
+    return json({ estimates });
   }
   if (method === "GET" && key === "audit") {
     const estimateId = new URL(request.url).searchParams.get("estimateId") ?? undefined;
-    return json({ events: await listAudit(user.organizationId, estimateId) });
+    if (estimateId && ownerScope) {
+      const estimate = await getEstimate(estimateId, user.organizationId);
+      if (!estimate || !canViewEstimate(user.role, estimate.ownerUserId, user.id)) {
+        return json({ error: "Estimate not found." }, 404);
+      }
+    }
+    return json({ events: await listAudit(user.organizationId, estimateId, ownerScope) });
   }
   if (method === "GET" && key === "exchange-rates") return json({ rates: await getRates(user.organizationId) });
-  if (method === "GET" && key === "clients") return json({ clients: await listClients(user.organizationId) });
-  if (method === "GET" && key === "reports") return json({ reports: await listReports(user.organizationId) });
-  if (method === "GET" && key === "dashboard") return json(await dashboard(user.organizationId));
+  if (method === "GET" && key === "clients") return json({ clients: await listClients(user.organizationId, ownerScope) });
+  if (method === "GET" && key === "reports") return json({ reports: await listReports(user.organizationId, ownerScope) });
+  if (method === "GET" && key === "dashboard") {
+    const estimates = filterEstimatesForRole(await listEstimates(user.organizationId), user.role, user.id);
+    return json({
+      total: estimates.length,
+      pending: estimates.filter((estimate) => estimate.reviewStage === "in_review").length,
+      approved: estimates.filter((estimate) => estimate.status === "approved").length,
+      rejected: estimates.filter((estimate) => estimate.status === "rejected").length,
+    });
+  }
 
   if (method === "GET" && key === "directory") {
     const kind = new URL(request.url).searchParams.get("kind");
@@ -235,12 +254,12 @@ async function handle(request: Request, context: Context) {
   const quotationMatch = key.match(/^quotations\/([^/]+)$/);
   if (quotationMatch && method === "GET") {
     const estimate = await getEstimate(quotationMatch[1], user.organizationId);
-    if (!estimate) return json({ error: "Estimate not found." }, 404);
+    if (!estimate || !canViewEstimate(user.role, estimate.ownerUserId, user.id)) return json({ error: "Estimate not found." }, 404);
     return json({ quotation: await getQuotation(user.organizationId, quotationMatch[1]) });
   }
   if (quotationMatch && method === "PUT") {
     const estimate = await getEstimate(quotationMatch[1], user.organizationId);
-    if (!estimate) return json({ error: "Estimate not found." }, 404);
+    if (!estimate || !canViewEstimate(user.role, estimate.ownerUserId, user.id)) return json({ error: "Estimate not found." }, 404);
     const body = (await readJson(request)) as Partial<QuotationDraft> | null;
     const current = await getQuotation(user.organizationId, quotationMatch[1]);
     const next: QuotationDraft = {
@@ -274,19 +293,21 @@ async function handle(request: Request, context: Context) {
   const estimateMatch = key.match(/^estimates\/([^/]+)$/);
   if (method === "GET" && estimateMatch) {
     const estimate = await getEstimate(estimateMatch[1], user.organizationId);
-    if (!estimate) return json({ error: "Estimate not found." }, 404);
+    if (!estimate || !canViewEstimate(user.role, estimate.ownerUserId, user.id)) return json({ error: "Estimate not found." }, 404);
     return json({ estimate });
   }
 
   const sheetMatch = key.match(/^estimates\/([^/]+)\/sheet$/);
   if (sheetMatch && method === "GET") {
+    const estimate = await getEstimate(sheetMatch[1], user.organizationId);
+    if (!estimate || !canViewEstimate(user.role, estimate.ownerUserId, user.id)) return json({ error: "Estimate not found." }, 404);
     const sheet = await getSheetView(sheetMatch[1], user.organizationId);
     if (!sheet) return json({ error: "Estimate not found." }, 404);
     return json(sheet);
   }
   if (sheetMatch && method === "PUT") {
     const estimate = await getEstimate(sheetMatch[1], user.organizationId);
-    if (!estimate) return json({ error: "Estimate not found." }, 404);
+    if (!estimate || !canViewEstimate(user.role, estimate.ownerUserId, user.id)) return json({ error: "Estimate not found." }, 404);
     if (!isOrgAdmin(user.role) && user.role !== "Line Manager" && user.role !== "Sales Director" && estimate.ownerUserId !== user.id) {
       return json({ error: "You do not have access to edit this estimate." }, 403);
     }
@@ -302,7 +323,7 @@ async function handle(request: Request, context: Context) {
   if (method === "POST" && submitMatch) {
     if (!canSubmitEstimate(user.role)) return json({ error: "You do not have access to submit estimates." }, 403);
     const estimate = await getEstimate(submitMatch[1], user.organizationId);
-    if (!estimate) return json({ error: "Estimate not found." }, 404);
+    if (!estimate || !canViewEstimate(user.role, estimate.ownerUserId, user.id)) return json({ error: "Estimate not found." }, 404);
     if (!isOrgAdmin(user.role) && user.role !== "Line Manager" && user.role !== "Sales Director" && estimate.ownerUserId !== user.id) {
       return json({ error: "You do not have access to submit this estimate." }, 403);
     }
@@ -313,6 +334,10 @@ async function handle(request: Request, context: Context) {
 
   const decisionMatch = key.match(/^estimates\/([^/]+)\/decision$/);
   if (method === "POST" && decisionMatch) {
+    const estimate = await getEstimate(decisionMatch[1], user.organizationId);
+    if (!estimate || !canViewEstimate(user.role, estimate.ownerUserId, user.id)) {
+      return json({ error: "Estimate not found." }, 404);
+    }
     const body = await readJson(request);
     const decision = body?.decision === "approved" || body?.decision === "returned" || body?.decision === "rejected"
       ? body.decision

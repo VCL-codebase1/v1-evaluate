@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/api";
 import { getQuotation, saveQuotation, type QuotationDraft } from "@/lib/db/commercial";
 import { getEstimate } from "@/lib/db";
+import { canViewEstimate } from "@/lib/estimate-status";
 
 type Context = { params: Promise<{ id: string }> };
 
@@ -9,7 +10,8 @@ export async function GET(_request: Request, context: Context) {
   const auth = await requireSession();
   if (!auth.session) return auth.response;
   const { id } = await context.params;
-  if (!(await getEstimate(id, auth.session.organizationId))) {
+  const estimate = await getEstimate(id, auth.session.organizationId);
+  if (!estimate || !canViewEstimate(auth.session.role, estimate.ownerUserId, auth.session.userId)) {
     return NextResponse.json({ error: "Estimate not found." }, { status: 404 });
   }
   try {
@@ -23,7 +25,8 @@ export async function PUT(request: Request, context: Context) {
   const auth = await requireSession();
   if (!auth.session) return auth.response;
   const { id } = await context.params;
-  if (!(await getEstimate(id, auth.session.organizationId))) {
+  const estimate = await getEstimate(id, auth.session.organizationId);
+  if (!estimate || !canViewEstimate(auth.session.role, estimate.ownerUserId, auth.session.userId)) {
     return NextResponse.json({ error: "Estimate not found." }, { status: 404 });
   }
   const body = (await request.json().catch(() => null)) as Partial<QuotationDraft> | null;

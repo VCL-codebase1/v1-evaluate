@@ -366,14 +366,9 @@ export function ApprovalPanel() {
         <section className="surface-card approvals-card approval-sheet-card">
           <div className="breakdown-head">
             <div>
-              <h2>Cost breakdown · full estimation sheet</h2>
-              <p>Line managers and sales directors can edit every field here or on the estimation page.</p>
+              <h2>Cost breakdown</h2>
+              <p>Line managers and sales directors can edit every field here.</p>
             </div>
-            {canEditSheet ? (
-              <Link href={`/estimation?estimate=${encodeURIComponent(selectedId)}`} className="add-item-btn">
-                <span aria-hidden>•</span> Open estimation page
-              </Link>
-            ) : null}
           </div>
 
           <EstimationSheet
@@ -389,7 +384,7 @@ export function ApprovalPanel() {
         </section>
       ) : (
         <section className="surface-card approvals-card">
-          <h2>Cost breakdown · full estimation sheet</h2>
+          <h2>Cost breakdown</h2>
           <p className="manager-note">Open an estimate to see the full sheet.</p>
         </section>
       )}
@@ -425,11 +420,6 @@ export function ApprovalPanel() {
                 </li>
               </ol>
               <p className="progress-detail">The estimate will be locked once it is approved.</p>
-              <div className="decision-stack">
-                <Link href={`/estimation?estimate=${encodeURIComponent(selected.id)}`} className="queue-action decision-btn">
-                  Back to estimation sheet
-                </Link>
-              </div>
             </>
           ) : (
             <>
@@ -452,11 +442,6 @@ export function ApprovalPanel() {
                 <p className="text-error" role="status">This estimate was rejected for total rework. The sheet is locked.</p>
               ) : null}
               <div className="decision-stack">
-                {canEditSheet ? (
-                  <Link href={`/estimation?estimate=${encodeURIComponent(selected.id)}`} className="add-item-btn decision-btn">
-                    Edit estimation sheet
-                  </Link>
-                ) : null}
                 {canSubmit ? (
                   <button type="button" className="add-item-btn decision-btn" disabled={deciding !== null} onClick={() => void submitForReview()}>
                     {deciding === "submit" ? "Sending…" : "Send for review"}

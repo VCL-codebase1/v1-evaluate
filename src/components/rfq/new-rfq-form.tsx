@@ -181,7 +181,7 @@ export function NewRfqForm({
 
       const estimateId = payload.estimate?.id;
       toast.success("RFQ created", { persist: true });
-      router.push(estimateId ? `/estimation?estimate=${encodeURIComponent(estimateId)}` : "/estimation");
+      router.push(estimateId ? `/approval?estimate=${encodeURIComponent(estimateId)}` : "/approval");
       router.refresh();
     } catch {
       const message = "Unable to create this estimate. Check your connection and try again.";

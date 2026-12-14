@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/api";
-import { addEstimateComment } from "@/lib/db";
+import { addEstimateComment, getEstimate } from "@/lib/db";
 import { canDecideEstimate, canSubmitEstimate } from "@/lib/auth/roles";
+import { canViewEstimate } from "@/lib/estimate-status";
 import { notifyEstimateEvent } from "@/lib/notifications/notify";
 import { log } from "@/lib/observability/logger";
 
@@ -15,6 +16,10 @@ export async function POST(request: Request, context: Context) {
   }
 
   const { id } = await context.params;
+  const estimate = await getEstimate(id, auth.session.organizationId);
+  if (!estimate || !canViewEstimate(auth.session.role, estimate.ownerUserId, auth.session.userId)) {
+    return NextResponse.json({ error: "Estimate not found." }, { status: 404 });
+  }
   const body = (await request.json().catch(() => null)) as { comment?: string } | null;
   const result = await addEstimateComment(
     id,

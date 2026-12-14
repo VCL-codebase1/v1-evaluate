@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { getDashboardSummary } from "@/lib/estimates";
+import { filterEstimatesForRole } from "@/lib/estimate-status";
+import { computeDashboardSummary, listEstimates } from "@/lib/estimates";
 import { getSession } from "@/lib/session";
 
 export async function GET() {
@@ -8,8 +9,13 @@ export async function GET() {
     return NextResponse.json({ error: "Sign in required." }, { status: 401 });
   }
 
+  const estimates = filterEstimatesForRole(
+    await listEstimates(session.organizationId),
+    session.role,
+    session.userId,
+  );
   return NextResponse.json({
     user: session,
-    ...(await getDashboardSummary(session.organizationId)),
+    ...computeDashboardSummary(estimates),
   });
 }

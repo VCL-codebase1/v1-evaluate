@@ -538,8 +538,8 @@ export function EstimationSheet({
   if (loading || loadError) {
     return (
       <div className={embedded ? "sheet-embedded" : "page-stack"}>
-        {!embedded ? <h1 className="text-page-title">Estimation sheet</h1> : <h2>Estimation sheet</h2>}
-        {loading ? <p role="status">Loading estimation sheet…</p> : (
+        {embedded ? null : <h1 className="text-page-title">Estimation sheet</h1>}
+        {loading ? <p role="status">{embedded ? "Loading…" : "Loading estimation sheet…"}</p> : (
           <div>
             <p className="text-error" role="alert">{loadError}</p>
             <Button type="button" variant="primary" size="sm" onClick={() => setLoadAttempt((current) => current + 1)}>Try again</Button>
@@ -562,7 +562,7 @@ export function EstimationSheet({
   return (
     <div className={embedded ? "sheet-embedded" : "page-stack"}>
       <div className="page-heading">
-        {embedded ? <h2>Estimation sheet</h2> : <h1 className="text-page-title">Estimation sheet</h1>}
+        {embedded ? null : <h1 className="text-page-title">Estimation sheet</h1>}
         <div className="sheet-heading-actions">
           {canSaveNow ? (
             <Button type="button" variant="quiet" size="sm" onClick={() => void saveDraft()} disabled={pending !== null || missingRates.length > 0}>

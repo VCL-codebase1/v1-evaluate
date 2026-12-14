@@ -28,12 +28,7 @@ function RfqsView({
         {canCreate ? <CreateRfqButton /> : null}
       </div>
       <section className="surface-card panel-card" aria-label="RFQ list">
-        <QuotationTable
-          estimates={estimates}
-          role={role}
-          userId={userId}
-          viewHref={(estimate) => `/estimation?estimate=${encodeURIComponent(estimate.id)}`}
-        />
+        <QuotationTable estimates={estimates} role={role} userId={userId} />
       </section>
     </div>
   );
@@ -42,7 +37,7 @@ function RfqsView({
 async function RfqsSession() {
   const session = await getSession();
   if (!session) return <RfqsView estimates={[]} />;
-  const estimates = filterEstimatesForRole(await listEstimates(session.organizationId), session.role);
+  const estimates = filterEstimatesForRole(await listEstimates(session.organizationId), session.role, session.userId);
   return (
     <RfqsView
       estimates={estimates}

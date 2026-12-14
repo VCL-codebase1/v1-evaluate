@@ -35,8 +35,8 @@ export function estimateNeedsYou(estimate: EstimateRecord, role: string, userId?
     if (isOrgAdmin(role)) return true;
     if (role !== assignee) return false;
     // Returned to the originating rep — only that owner should see Needs you.
-    if (assignee === "Representative" && userId) {
-      return estimate.ownerUserId === userId;
+    if (assignee === "Representative") {
+      return Boolean(userId) && estimate.ownerUserId === userId;
     }
     return true;
   }
@@ -53,9 +53,31 @@ export function hidesDraftEstimates(role: string) {
   return role === "Line Manager" || role === "Sales Director" || isOrgAdmin(role);
 }
 
-export function filterEstimatesForRole(estimates: EstimateRecord[], role: string) {
-  if (!hidesDraftEstimates(role)) return estimates;
-  return estimates.filter((estimate) => estimate.reviewStage !== "draft");
+/**
+ * Line managers, sales directors, and admins see every sheet in the approval chain.
+ * A representative only sees sheets they created.
+ */
+export function canViewEstimate(role: string, ownerUserId: string | null | undefined, userId?: string) {
+  if (role === "Line Manager" || role === "Sales Director" || isOrgAdmin(role)) return true;
+  return Boolean(userId) && ownerUserId === userId;
+}
+
+/** Pass the signed-in user id so representatives are limited to sheets they created. */
+export function filterEstimatesForRole<T extends { reviewStage: ReviewStage; ownerUserId: string | null }>(
+  estimates: T[],
+  role: string,
+  userId?: string,
+) {
+  return estimates.filter((estimate) => {
+    if (!canViewEstimate(role, estimate.ownerUserId, userId)) return false;
+    if (hidesDraftEstimates(role) && estimate.reviewStage === "draft") return false;
+    return true;
+  });
+}
+
+/** Representatives' list queries are scoped to their own sheets. Reviewers see the org. */
+export function ownedEstimateScope(role: string, userId: string) {
+  return role === "Representative" ? userId : undefined;
 }
 
 export function canEditEstimateSheet(role: string, reviewStage: ReviewStage, isOwner: boolean) {
