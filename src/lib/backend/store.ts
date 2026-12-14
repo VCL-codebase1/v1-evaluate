@@ -188,8 +188,8 @@ export async function decideEstimate(
   return decideSheet(id, actor.organizationId, decision, actor.name, actor.role, comment);
 }
 
-export async function listAudit(organizationId: string, estimateId?: string) {
-  return listWorkspaceAudit(organizationId, estimateId);
+export async function listAudit(organizationId: string, estimateId?: string, ownerUserId?: string) {
+  return listWorkspaceAudit(organizationId, estimateId, ownerUserId);
 }
 
 export async function getRates(organizationId: string) {
@@ -205,12 +205,12 @@ export async function saveRates(
   return saved.rates;
 }
 
-export async function listClients(organizationId: string) {
-  return listWorkspaceClients(organizationId);
+export async function listClients(organizationId: string, ownerUserId?: string) {
+  return listWorkspaceClients(organizationId, ownerUserId);
 }
 
-export async function listReports(organizationId: string) {
-  return listWorkspaceReports(organizationId);
+export async function listReports(organizationId: string, ownerUserId?: string) {
+  return listWorkspaceReports(organizationId, ownerUserId);
 }
 
 export {

@@ -138,9 +138,15 @@ export async function listReviewEstimates(organizationId: string) {
   return rows.map((row) => mapEstimate(row as Record<string, unknown>));
 }
 
-export async function getLatestEstimateId(organizationId: string) {
+export async function getLatestEstimateId(organizationId: string, ownerUserId?: string) {
   await ensureDb();
-  const rows = await sql()`select id from estimates where organization_id = ${organizationId} order by created_at desc limit 1`;
+  const rows = ownerUserId
+    ? await sql()`
+        select id from estimates
+        where organization_id = ${organizationId} and owner_user_id = ${ownerUserId}
+        order by created_at desc limit 1
+      `
+    : await sql()`select id from estimates where organization_id = ${organizationId} order by created_at desc limit 1`;
   return rows[0] ? String((rows[0] as { id: unknown }).id) : null;
 }
 
@@ -736,31 +742,55 @@ export async function saveExchangeRates(
   return { rates: { ...rates }, floatation: { ...floatation } };
 }
 
-export async function listClients(organizationId: string) {
+export async function listClients(organizationId: string, ownerUserId?: string) {
   await ensureDb();
-  const rows = await sql()`
-    select btrim(client_name) as name, count(*)::integer as estimates
-    from estimates
-    where organization_id = ${organizationId} and btrim(client_name) <> ''
-    group by btrim(client_name)
-    order by max(created_at) desc
-  `;
+  const rows = ownerUserId
+    ? await sql()`
+        select btrim(client_name) as name, count(*)::integer as estimates
+        from estimates
+        where organization_id = ${organizationId} and owner_user_id = ${ownerUserId} and btrim(client_name) <> ''
+        group by btrim(client_name)
+        order by max(created_at) desc
+      `
+    : await sql()`
+        select btrim(client_name) as name, count(*)::integer as estimates
+        from estimates
+        where organization_id = ${organizationId} and btrim(client_name) <> ''
+        group by btrim(client_name)
+        order by max(created_at) desc
+      `;
   return rows.map((row) => ({ name: String(row.name), estimates: Number(row.estimates) }));
 }
 
-export async function listAudit(organizationId: string, estimateId?: string) {
+export async function listAudit(organizationId: string, estimateId?: string, ownerUserId?: string) {
   await ensureDb();
-  const rows = estimateId
-    ? await sql()`
-        select event_ref, at, actor, role, action, estimate_id, detail
-        from audit_events where organization_id = ${organizationId} and estimate_id = ${estimateId}
-        order by at desc limit 500
-      `
-    : await sql()`
-        select event_ref, at, actor, role, action, estimate_id, detail
-        from audit_events where organization_id = ${organizationId}
-        order by at desc limit 500
-      `;
+  const rows = ownerUserId
+    ? estimateId
+      ? await sql()`
+          select a.event_ref, a.at, a.actor, a.role, a.action, a.estimate_id, a.detail
+          from audit_events a
+          join estimates e on e.id = a.estimate_id and e.organization_id = a.organization_id
+          where a.organization_id = ${organizationId} and a.estimate_id = ${estimateId} and e.owner_user_id = ${ownerUserId}
+          order by a.at desc limit 500
+        `
+      : await sql()`
+          select a.event_ref, a.at, a.actor, a.role, a.action, a.estimate_id, a.detail
+          from audit_events a
+          join estimates e on e.id = a.estimate_id and e.organization_id = a.organization_id
+          where a.organization_id = ${organizationId} and e.owner_user_id = ${ownerUserId}
+          order by a.at desc limit 500
+        `
+    : estimateId
+      ? await sql()`
+          select event_ref, at, actor, role, action, estimate_id, detail
+          from audit_events where organization_id = ${organizationId} and estimate_id = ${estimateId}
+          order by at desc limit 500
+        `
+      : await sql()`
+          select event_ref, at, actor, role, action, estimate_id, detail
+          from audit_events where organization_id = ${organizationId}
+          order by at desc limit 500
+        `;
   return rows.map((row) => ({
     id: String(row.event_ref),
     at: toIso(row.at) ?? new Date().toISOString(),
@@ -771,14 +801,22 @@ export async function listAudit(organizationId: string, estimateId?: string) {
   })) as AuditEvent[];
 }
 
-export async function listReports(organizationId: string) {
+export async function listReports(organizationId: string, ownerUserId?: string) {
   await ensureDb();
-  const rows = await sql()`
-    select id, title, client_name, total_ngn, version
-    from estimates
-    where organization_id = ${organizationId} and (status = 'approved' or review_stage = 'approved')
-    order by created_at desc
-  `;
+  const rows = ownerUserId
+    ? await sql()`
+        select id, title, client_name, total_ngn, version
+        from estimates
+        where organization_id = ${organizationId} and owner_user_id = ${ownerUserId}
+          and (status = 'approved' or review_stage = 'approved')
+        order by created_at desc
+      `
+    : await sql()`
+        select id, title, client_name, total_ngn, version
+        from estimates
+        where organization_id = ${organizationId} and (status = 'approved' or review_stage = 'approved')
+        order by created_at desc
+      `;
   return rows.map((row) => ({
     id: String(row.id),
     title: String(row.title ?? ""),

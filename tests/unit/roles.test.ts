@@ -9,8 +9,10 @@ import {
 } from "../../src/lib/auth/roles";
 import {
   canResubmitReturnedEstimate,
+  canViewEstimate,
   estimateNeedsYou,
   estimateStatusLabel,
+  filterEstimatesForRole,
 } from "../../src/lib/estimate-status";
 import type { EstimateRecord } from "../../src/lib/types";
 
@@ -71,7 +73,8 @@ describe("estimate status after return", () => {
     const returnedToRep = { ...base, reviewStage: "returned" as const, workflowStep: "created" };
     expect(estimateStatusLabel(returnedToRep.reviewStage)).toBe("Returned");
     expect(estimateNeedsYou(returnedToRep, "Line Manager")).toBe(false);
-    expect(estimateNeedsYou(returnedToRep, "Representative")).toBe(true);
+    expect(estimateNeedsYou(returnedToRep, "Representative", "rep-1")).toBe(true);
+    expect(estimateNeedsYou(returnedToRep, "Representative", "rep-2")).toBe(false);
     expect(canResubmitReturnedEstimate("Representative", "created")).toBe(true);
     expect(canResubmitReturnedEstimate("Line Manager", "created")).toBe(false);
 
@@ -79,6 +82,22 @@ describe("estimate status after return", () => {
     expect(estimateNeedsYou(returnedToLm, "Sales Director")).toBe(false);
     expect(estimateNeedsYou(returnedToLm, "Line Manager")).toBe(true);
     expect(canResubmitReturnedEstimate("Line Manager", "line_manager")).toBe(true);
+  });
+
+  it("shows a representative only the sheets they created", () => {
+    const own = { ...base, reviewStage: "draft" as const, ownerUserId: "rep-1" };
+    const other = { ...base, id: "EST-2", reviewStage: "in_review" as const, ownerUserId: "rep-2" };
+    const unowned = { ...base, id: "EST-3", reviewStage: "draft" as const, ownerUserId: null };
+
+    expect(canViewEstimate("Representative", "rep-1", "rep-1")).toBe(true);
+    expect(canViewEstimate("Representative", "rep-2", "rep-1")).toBe(false);
+    expect(canViewEstimate("Representative", null, "rep-1")).toBe(false);
+    expect(canViewEstimate("Line Manager", "rep-2", "lm-1")).toBe(true);
+    expect(canViewEstimate("Sales Director", "rep-2", "sd-1")).toBe(true);
+
+    expect(filterEstimatesForRole([own, other, unowned], "Representative", "rep-1").map((estimate) => estimate.id)).toEqual(["EST-1"]);
+    expect(filterEstimatesForRole([own, other], "Line Manager", "lm-1").map((estimate) => estimate.id)).toEqual(["EST-2"]);
+    expect(filterEstimatesForRole([other], "Sales Director", "sd-1").map((estimate) => estimate.id)).toEqual(["EST-2"]);
   });
 
   it("locks rejected estimates with no Needs you", () => {

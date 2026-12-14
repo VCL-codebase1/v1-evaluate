@@ -144,7 +144,10 @@ export async function getSessionProfileByAuthId(authUserId: string): Promise<Ses
     select
       u.id, u.organization_id, u.auth_user_id, u.email, u.name, u.employee_number, u.role, u.is_active, u.must_change_password, u.failed_login_count, u.locked_until,
       o.name as organization_name,
-      (select e.id from estimates e where e.organization_id = u.organization_id order by e.created_at desc limit 1) as estimate_id
+      (select e.id from estimates e
+        where e.organization_id = u.organization_id
+          and (u.role <> 'Representative' or e.owner_user_id = u.id)
+        order by e.created_at desc limit 1) as estimate_id
     from users u
     join organizations o on o.id = u.organization_id
     where u.auth_user_id = ${authUserId}::uuid
@@ -171,7 +174,10 @@ export async function getSessionProfileByAuthId(authUserId: string): Promise<Ses
       select
         u.id, u.organization_id, u.auth_user_id, u.email, u.name, u.employee_number, u.role, u.is_active, u.must_change_password, u.failed_login_count, u.locked_until,
         o.name as organization_name,
-        (select e.id from estimates e where e.organization_id = u.organization_id order by e.created_at desc limit 1) as estimate_id
+        (select e.id from estimates e
+          where e.organization_id = u.organization_id
+            and (u.role <> 'Representative' or e.owner_user_id = u.id)
+          order by e.created_at desc limit 1) as estimate_id
       from users u
       join organizations o on o.id = u.organization_id
       where u.auth_user_id = ${authUserId}::uuid

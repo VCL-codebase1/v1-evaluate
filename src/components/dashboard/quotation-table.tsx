@@ -22,14 +22,7 @@ function cell(value: string) {
   return value.trim() ? value : "—";
 }
 
-function defaultHref(estimate: EstimateRecord, review: boolean) {
-  if (review) return `/approval?estimate=${encodeURIComponent(estimate.id)}`;
-  if (estimate.reviewStage === "draft" || estimate.reviewStage === "returned") {
-    return `/estimation?estimate=${encodeURIComponent(estimate.id)}`;
-  }
-  if (estimate.reviewStage === "rejected") {
-    return `/approval?estimate=${encodeURIComponent(estimate.id)}`;
-  }
+function defaultHref(estimate: EstimateRecord) {
   return `/approval?estimate=${encodeURIComponent(estimate.id)}`;
 }
 
@@ -68,7 +61,7 @@ export function QuotationTable({
           ) : (
             estimates.map((estimate) => {
               const status = statusOf(estimate, role, userId);
-              const href = viewHref?.(estimate) ?? defaultHref(estimate, status.review);
+              const href = viewHref?.(estimate) ?? defaultHref(estimate);
               return (
               <tr key={estimate.id}>
                 <td className="cell-strong">{estimate.id}</td>

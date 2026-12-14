@@ -21,7 +21,7 @@ beforeEach(() => {
 
 it.each(["rep-b", null])("denies owner %s even when the originator name matches", async ownerUserId => {
   (getEstimate as jest.Mock).mockResolvedValue({ ownerUserId, originator: session.name });
-  expect((await POST(request, context)).status).toBe(403);
+  expect((await POST(request, context)).status).toBe(404);
   expect(submitSheet).not.toHaveBeenCalled();
 });
 

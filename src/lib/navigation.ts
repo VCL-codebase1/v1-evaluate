@@ -32,12 +32,6 @@ export const NAV_ITEMS: NavItem[] = [
     description: "Requests and tender packs will live here.",
   },
   {
-    href: "/estimation",
-    label: "Estimation sheet",
-    icon: "sheet",
-    description: "Local, air, and sea cost sheets will be built here.",
-  },
-  {
     href: "/approval",
     label: "Approval",
     icon: "approval",

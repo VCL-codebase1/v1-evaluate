@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/api";
 import { canSubmitEstimate, isOrgAdmin } from "@/lib/auth/roles";
 import { getEstimate, submitSheet } from "@/lib/db";
+import { canViewEstimate } from "@/lib/estimate-status";
 import { notifyEstimateEvent } from "@/lib/notifications/notify";
 import { log } from "@/lib/observability/logger";
 
@@ -16,7 +17,9 @@ export async function POST(_request: Request, context: Context) {
 
   const { id } = await context.params;
   const estimate = await getEstimate(id, auth.session.organizationId);
-  if (!estimate) return NextResponse.json({ error: "Estimate not found." }, { status: 404 });
+  if (!estimate || !canViewEstimate(auth.session.role, estimate.ownerUserId, auth.session.userId)) {
+    return NextResponse.json({ error: "Estimate not found." }, { status: 404 });
+  }
   const role = auth.session.role;
   const ownsEstimate = estimate.ownerUserId === auth.session.userId;
   const managerSubmit = role === "Line Manager" || role === "Sales Director";

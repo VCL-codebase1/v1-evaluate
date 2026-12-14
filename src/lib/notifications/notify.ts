@@ -106,6 +106,8 @@ export async function notifyEstimateEvent(input: {
         if (!user.isActive) return false;
         if (input.actorUserId && user.id === input.actorUserId) return false;
         if (user.id === input.estimate.ownerUserId) return true;
+        // Other sales reps must not learn about a sheet they did not create.
+        if (user.role === "Representative") return false;
         if (isOrgAdmin(user.role) || roles.has(user.role)) return true;
         return false;
       }),

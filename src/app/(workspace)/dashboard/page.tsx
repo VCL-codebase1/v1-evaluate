@@ -29,7 +29,7 @@ async function DashboardSession() {
   if (!session) {
     return <DashboardView role="Representative" summary={EMPTY_SUMMARY} estimates={EMPTY_ESTIMATES} />;
   }
-  const estimates = filterEstimatesForRole(await listEstimates(session.organizationId), session.role);
+  const estimates = filterEstimatesForRole(await listEstimates(session.organizationId), session.role, session.userId);
   return (
     <DashboardView
       role={session.role}

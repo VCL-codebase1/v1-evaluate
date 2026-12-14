@@ -19,9 +19,10 @@ export type AppSession = SessionUser & {
   mustChangePassword: boolean;
 };
 
-async function defaultEstimateId(organizationId: string) {
+async function defaultEstimateId(organizationId: string, role: string, userId: string) {
   try {
-    return (await getLatestEstimateId(organizationId)) ?? "";
+    const ownerUserId = role === "Representative" ? userId : undefined;
+    return (await getLatestEstimateId(organizationId, ownerUserId)) ?? "";
   } catch {
     return "";
   }
@@ -77,7 +78,7 @@ async function resolveSession(): Promise<AppSession | null> {
       if (ensured) {
         const [org, estimateId] = await Promise.all([
           getOrganizationById(ensured.organizationId).catch(() => null),
-          defaultEstimateId(ensured.organizationId),
+          defaultEstimateId(ensured.organizationId, ensured.role, ensured.id),
         ]);
         profile = {
           id: ensured.id,

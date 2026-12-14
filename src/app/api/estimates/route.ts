@@ -9,7 +9,7 @@ export async function GET() {
   if (!session) {
     return NextResponse.json({ error: "Sign in required." }, { status: 401 });
   }
-  const estimates = filterEstimatesForRole(await listEstimates(session.organizationId), session.role);
+  const estimates = filterEstimatesForRole(await listEstimates(session.organizationId), session.role, session.userId);
   return NextResponse.json({ estimates });
 }
 

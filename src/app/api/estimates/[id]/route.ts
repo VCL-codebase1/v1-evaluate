@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/api";
 import { deleteEstimate, getEstimate, updateEstimate } from "@/lib/db";
 import { isOrgAdmin } from "@/lib/auth/roles";
+import { canViewEstimate } from "@/lib/estimate-status";
 
 type Context = { params: Promise<{ id: string }> };
 
@@ -11,7 +12,9 @@ export async function GET(_request: Request, context: Context) {
 
   const { id } = await context.params;
   const estimate = await getEstimate(id, auth.session.organizationId);
-  if (!estimate) return NextResponse.json({ error: "Estimate not found." }, { status: 404 });
+  if (!estimate || !canViewEstimate(auth.session.role, estimate.ownerUserId, auth.session.userId)) {
+    return NextResponse.json({ error: "Estimate not found." }, { status: 404 });
+  }
   return NextResponse.json({ estimate });
 }
 
@@ -21,7 +24,9 @@ export async function PATCH(request: Request, context: Context) {
 
   const { id } = await context.params;
   const existing = await getEstimate(id, auth.session.organizationId);
-  if (!existing) return NextResponse.json({ error: "Estimate not found." }, { status: 404 });
+  if (!existing || !canViewEstimate(auth.session.role, existing.ownerUserId, auth.session.userId)) {
+    return NextResponse.json({ error: "Estimate not found." }, { status: 404 });
+  }
   if (!isOrgAdmin(auth.session.role) && existing.ownerUserId !== auth.session.userId) {
     return NextResponse.json({ error: "You do not have access to edit this estimate." }, { status: 403 });
   }
@@ -48,7 +53,9 @@ export async function DELETE(_request: Request, context: Context) {
 
   const { id } = await context.params;
   const existing = await getEstimate(id, auth.session.organizationId);
-  if (!existing) return NextResponse.json({ error: "Estimate not found." }, { status: 404 });
+  if (!existing || !canViewEstimate(auth.session.role, existing.ownerUserId, auth.session.userId)) {
+    return NextResponse.json({ error: "Estimate not found." }, { status: 404 });
+  }
   if (!isOrgAdmin(auth.session.role) && existing.ownerUserId !== auth.session.userId) {
     return NextResponse.json({ error: "You do not have access to delete this estimate." }, { status: 403 });
   }

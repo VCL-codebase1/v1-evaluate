@@ -29,6 +29,7 @@ test.describe("staging account journey", () => {
     await expect(page.getByRole("heading", { name: "User administration" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Create user" })).toBeVisible();
     await page.goto("/estimation");
-    await expect(page.getByRole("heading", { name: "Estimation sheet" })).toBeVisible();
+    await expect(page).toHaveURL(/\/approval(?:\?|$)/);
+    await expect(page.getByRole("heading", { name: "Approvals" })).toBeVisible();
   });
 });
