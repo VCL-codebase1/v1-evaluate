@@ -54,6 +54,8 @@ export type SheetLine = {
   source: SourceMode;
   currency: SheetCurrency;
   qty: string;
+  /** Client inquiry amount. Optional; pack Qty still drives the line total. */
+  requestedQty?: string;
   base: string;
   freight: string;
   msc: string;

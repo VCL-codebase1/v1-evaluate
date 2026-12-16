@@ -21,6 +21,8 @@ function cellValue(col: SheetColId, line: QuoteLine) {
     }
     case "qty":
       return line.qty || "0";
+    case "requestedQty":
+      return line.requestedQty?.trim() || "—";
     case "base":
       return fieldValue(line.base);
     case "other":

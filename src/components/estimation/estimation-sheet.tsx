@@ -380,6 +380,8 @@ export function EstimationSheet({
         );
       case "qty":
         return numInput(line, index, "qty", "Qty", inactive);
+      case "requestedQty":
+        return numInput(line, index, "requestedQty", "Requested qty", inactive);
       case "base":
         return numInput(line, index, "base", "Base price", inactive);
       case "other":

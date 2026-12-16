@@ -87,9 +87,10 @@ export function ReportsPanel() {
   const priced = useMemo(() => {
     return lines.filter((line) => line.item.trim()).map((line) => {
       const qty = Number(line.qty) || 0;
+      const requestedQty = line.requestedQty?.trim() || "";
       const unit = line.unitNgn ?? (Number(line.base) || 0);
       const total = line.extendedNgn ?? unit * (qty || 1);
-      return { item: line.item, qty, unit, total };
+      return { item: line.item, qty, requestedQty, unit, total };
     });
   }, [lines]);
   const subtotal = priced.reduce((sum, line) => sum + line.total, 0);
@@ -251,7 +252,7 @@ export function ReportsPanel() {
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>#</th><th>Item</th><th>Qty</th><th>Unit price (NGN)</th><th>Total (NGN)</th>
+                  <th>#</th><th>Item</th><th>Qty</th><th>Requested qty</th><th>Unit price (NGN)</th><th>Total (NGN)</th>
                 </tr>
               </thead>
               <tbody>
@@ -260,6 +261,7 @@ export function ReportsPanel() {
                     <td>{index + 1}</td>
                     <td>{line.item}</td>
                     <td>{line.qty || 1}</td>
+                    <td>{line.requestedQty || "—"}</td>
                     <td>{formatGrandTotal(line.unit)}</td>
                     <td>{formatGrandTotal(line.total)}</td>
                   </tr>

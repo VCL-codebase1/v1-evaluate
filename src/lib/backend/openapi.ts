@@ -9,7 +9,7 @@ export const openApiDocument = {
       + "Line Manager `approved` advances to Sales Director. Sales Director `approved` finally approves. "
       + "`returned` sends the estimate one step back (SD→LM, LM→Representative) and requires a clarification `comment`. "
       + "`rejected` permanently locks the sheet for total rework and also requires `comment`.\n\n"
-      + "Sheet lines include brand/model (`manufacturer`, `model`), per-row `source` (Local, Air, or Sea/Freight), and optional client `preferredCurrency`. "
+      + "Sheet lines include brand/model (`manufacturer`, `model`), per-row `source` (Local, Air, or Sea/Freight), optional `requestedQty`, and optional client `preferredCurrency`. "
       + "Absolute amount fields: bank1Amount, freight, delivery, soncapAmount, sea customsAmount, warehouse, and sea installation. "
       + "Percentage fields (editable on sheet): markup, surchargeRate, insuranceRate, bank2Rate, vatRate, withholdingRate, air customsRate, agencyRate, shippingRate. "
       + "When preferredCurrency is a non-NGN value (for example USD), displayed totals are shown in that currency.",
@@ -77,7 +77,11 @@ export const openApiDocument = {
             description: "Per-row sourcing mode. Sea is shown as Freight in the UI.",
           },
           currency: { type: "string", enum: ["NGN", "USD", "EUR", "GBP", "JPY", "OTHER"] },
-          qty: { type: "string" },
+          qty: { type: "string", description: "Pack / evaluation quantity. Required on named lines. Drives the line total." },
+          requestedQty: {
+            type: "string",
+            description: "Optional client inquiry quantity. Editable. Empty is allowed. Does not change the line total.",
+          },
           base: { type: "string" },
           freight: { type: "string" },
           msc: { type: "string", description: "Other charges" },

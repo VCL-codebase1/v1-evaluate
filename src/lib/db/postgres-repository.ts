@@ -303,6 +303,7 @@ function cleanLine(line: Partial<SheetLine>, index: number): SheetLine | null {
     : "NGN";
   const item = text(line.item);
   const qty = text(line.qty);
+  const requestedQty = text(line.requestedQty);
   const base = text(line.base);
   const freight = text(line.freight);
   const msc = text(line.msc);
@@ -313,6 +314,7 @@ function cleanLine(line: Partial<SheetLine>, index: number): SheetLine | null {
     source,
     currency,
     qty,
+    requestedQty,
     base,
     freight,
     msc,
@@ -360,7 +362,7 @@ function requireConfiguredRates(lines: SheetLine[], rates: ExchangeRateTable) {
 
 function validateLineAmounts(lines: SheetLine[]) {
   const fields: (keyof SheetLine)[] = [
-    "qty", "base", "freight", "msc", "bank1Amount", "bank2Rate", "soncapAmount", "delivery", "deliveryOutside",
+    "qty", "requestedQty", "base", "freight", "msc", "bank1Amount", "bank2Rate", "soncapAmount", "delivery", "deliveryOutside",
     "warehouse", "markup", "installation", "customsRate", "customsAmount", "agencyRate", "shippingRate",
     "surchargeRate", "insuranceRate", "vatRate", "withholdingRate", "exchangeRateOverride",
   ];
@@ -375,8 +377,15 @@ function validateLineAmounts(lines: SheetLine[]) {
       const value = line[field];
       if (typeof value !== "string" || !value.trim()) continue;
       const amount = Number(value.replace(/,/g, ""));
-      if (!Number.isFinite(amount) || amount < 0 || (field === "qty" && amount <= 0) || (field === "exchangeRateOverride" && amount <= 0)) {
-        return `Item ${index + 1}: enter a valid positive ${field === "qty" ? "quantity" : field === "exchangeRateOverride" ? "exchange rate" : String(field)}.`;
+      if (!Number.isFinite(amount) || amount < 0 || ((field === "qty" || field === "requestedQty") && amount <= 0) || (field === "exchangeRateOverride" && amount <= 0)) {
+        const label = field === "qty"
+          ? "quantity"
+          : field === "requestedQty"
+            ? "requested quantity"
+            : field === "exchangeRateOverride"
+              ? "exchange rate"
+              : String(field);
+        return `Item ${index + 1}: enter a valid positive ${label}.`;
       }
     }
   }
