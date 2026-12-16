@@ -13,6 +13,7 @@ export type SheetColId =
   | "item"
   | "brandModel"
   | "qty"
+  | "requestedQty"
   | "base"
   | "other"
   | "bank1"
@@ -48,9 +49,9 @@ function withSourceColumn(columns: { id: SheetColId; label: string }[]) {
   ];
 }
 
-/** Place Qty immediately after Sub-total (NGN/Total), else after Sub-total (FX). */
+/** Place Qty and optional Requested qty immediately after Sub-total (NGN/Total), else after Sub-total (FX). */
 function withQtyAfterSubtotal(columns: { id: SheetColId; label: string }[]) {
-  const withoutQty = columns.filter((column) => column.id !== "qty");
+  const withoutQty = columns.filter((column) => column.id !== "qty" && column.id !== "requestedQty");
   const anchor = (["subNgn", "totalNgn", "subFx"] as const)
     .map((id) => withoutQty.findIndex((column) => column.id === id))
     .find((index) => index !== -1);
@@ -58,6 +59,7 @@ function withQtyAfterSubtotal(columns: { id: SheetColId; label: string }[]) {
   return [
     ...withoutQty.slice(0, insertAt),
     { id: "qty" as const, label: "Qty" },
+    { id: "requestedQty" as const, label: "Requested qty" },
     ...withoutQty.slice(insertAt),
   ];
 }
@@ -164,6 +166,7 @@ export const UNIFIED_COLUMNS: { id: SheetColId; label: string; activeFor: Source
   { id: "totalNgn", label: "Total (NGN)", activeFor: ["Local"] },
   { id: "subNgn", label: "Sub-total (NGN)", activeFor: ["Air", "Sea"] },
   { id: "qty", label: "Qty", activeFor: ["Local", "Air", "Sea"] },
+  { id: "requestedQty", label: "Requested qty", activeFor: ["Local", "Air", "Sea"] },
   { id: "installation", label: "Installation", activeFor: ["Local", "Air", "Sea"] },
   { id: "commission", label: "Sales rep commission %", activeFor: ["Local", "Air", "Sea"] },
   { id: "grand", label: "Grand total (NGN)", activeFor: ["Local", "Air", "Sea"] },

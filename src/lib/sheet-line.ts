@@ -12,6 +12,7 @@ export function blankSheetLine(id: string, source: SourceMode = "Local"): SheetL
     source,
     currency: currencyFor(source),
     qty: "1",
+    requestedQty: "",
     base: "",
     freight: "",
     msc: "",

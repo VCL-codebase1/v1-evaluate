@@ -116,6 +116,12 @@ it("lets reps override VAT and WHT on any source", () => {
   expect(foreign.withholding).toBe(-50);
 });
 
+it("keeps pack quantity as the line multiplier when requested quantity differs", () => {
+  const [line] = priceQuoteLines([{ ...item, qty: "4", requestedQty: "10" }], rates, DEFAULT_RULES);
+  expect(line.extendedNgn).toBe(800000);
+  expect(line.requestedQty).toBe("10");
+});
+
 it("supports yen and a named other currency with a per-item rate", () => {
   const [yen, other] = priceQuoteLines([
     { ...item, source: "Sea", sourcing: "Foreign", currency: "JPY", base: "100", qty: "1" },
